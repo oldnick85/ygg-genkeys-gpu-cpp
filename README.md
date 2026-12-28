@@ -56,7 +56,10 @@ the GPU engine (see Roadmap for the planned optimizations).
 ## Building
 
 Requirements: a C++23 compiler (GCC 13+/Clang 17+), CMake ≥ 3.20 or
-Meson ≥ 1.2, plus the CUDA toolkit if you want the GPU backend. The test
+Meson ≥ 1.2, plus the CUDA toolkit if you want the GPU backend. GCC 13
+works out of the box: the `std::print`/`std::println` call sites go through
+the tiny `src/util/print.hpp` polyfill, which falls back to `std::format`
+when libstdc++ predates `<print>` (GCC 14). The test
 dependency (GoogleTest) is external and resolved automatically: a system
 package is used when present (`libgtest-dev` on Debian/Ubuntu, `gtest-devel`
 on Fedora, `googletest` from Homebrew), otherwise both build systems fetch
@@ -225,7 +228,8 @@ src/engine/         IEngine abstraction:
                                   device self-test) and cuda_engine.cpp
                                   (CUDA runtime API host side)
 src/app/            hand-rolled CLI options, the runner loop, main
-src/util/           thread-safe queue, Go-style duration formatting
+src/util/           thread-safe queue, Go-style duration formatting,
+                   print/println polyfill (libstdc++ 13 has no <print>)
 tests/              googletest suite + fe_oracle (a deliberately simple
                    256-bit reference implementation) + generated golden vectors
 subprojects/        gtest.wrap -- the pinned wrapdb wrap that fetches GoogleTest

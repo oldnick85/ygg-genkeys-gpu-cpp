@@ -3,7 +3,6 @@
 #include "runner.hpp"
 
 #include <algorithm>
-#include <print>
 #include <random>
 #include <utility>
 
@@ -14,6 +13,7 @@
 #include "../engine/cuda/cuda_engine.hpp"
 #endif
 #include "../util/format.hpp"
+#include "../util/print.hpp"
 
 namespace ygg_genkeys
 {
@@ -46,7 +46,7 @@ bool Runner::EngineSelectionMessage()
 {
     const std::string name = engine_->Name();
     if (settings_.verbose) {
-        std::println("Engine: {}", name);
+        println("Engine: {}", name);
     }
     return true;
 }
@@ -66,7 +66,7 @@ int Runner::Run()
 
 #if !defined(YGG_HAVE_CUDA)
     if (settings_.engine == EngineKind::Gpu) {
-        std::println(stderr,
+        println(stderr,
             "warning: --gpu requested but this binary was built without "
             "CUDA support (nvcc was not available at configure time); "
             "using the CPU backend");
@@ -83,16 +83,16 @@ int Runner::Run()
                 std::string name;
                 int sms = 0;
                 if (CudaProbe(name, &sms)) {
-                    std::println("CUDA device: {} ({} SMs)", name, sms);
+                    println("CUDA device: {} ({} SMs)", name, sms);
                 }
             }
         } else if (settings_.engine == EngineKind::Gpu) {
-            std::println(stderr, "error: CUDA backend unavailable: {}",
-                         gpu->Error());
+            println(stderr, "error: CUDA backend unavailable: {}",
+                    gpu->Error());
             return 1;
         } else {
-            std::println("CUDA unavailable ({}); falling back to CPU",
-                         gpu->Error());
+            println("CUDA unavailable ({}); falling back to CPU",
+                    gpu->Error());
         }
     }
 #endif
@@ -104,10 +104,10 @@ int Runner::Run()
     }
 
     if (settings_.verbose) {
-        std::println("Threads: {} (engine: {})", params.threads,
-                     engine_->Name());
+        println("Threads: {} (engine: {})", params.threads,
+                engine_->Name());
     } else {
-        std::println("Threads: {}", params.threads);
+        println("Threads: {}", params.threads);
     }
 
     start_ = std::chrono::steady_clock::now();
@@ -159,29 +159,29 @@ void Runner::PrintBest()
                                                                   start_);
     const uint64_t attempts = engine_->Attempts();
     if (attempts > 0) {
-        std::println("----- {} --- {} keys tried",
-                     format_duration_go_style(duration), attempts);
+        println("----- {} --- {} keys tried",
+                format_duration_go_style(duration), attempts);
     }
     if (settings_.verbose) {
         const double secs = duration.count();
         if (secs > 0) {
-            std::println("----- generation speed {:.0f} keys per second",
-                         (double)attempts / secs);
+            println("----- generation speed {:.0f} keys per second",
+                    (double)attempts / secs);
         }
-        std::println("----- best z={}", best_.zero_bits);
+        println("----- best z={}", best_.zero_bits);
     }
 
     // SecretKey display convention of the old tool: hex of seed || pub.
     SecretKey sk{};
     std::ranges::copy(best_.seed.bytes, sk.bytes.begin());
     std::ranges::copy(best_.public_key.bytes, sk.bytes.begin() + 32);
-    std::println("Priv: {}", sk.ToHex());
-    std::println("Pub: {}", best_.public_key.ToHex());
+    println("Priv: {}", sk.ToHex());
+    println("Pub: {}", best_.public_key.ToHex());
     const auto addr = AddrForKey(best_.public_key);
     best_.addr = addr;
-    std::println("IP: {}", AddrToString(addr));
+    println("IP: {}", AddrToString(addr));
     if (settings_.print_subnet) {
-        std::println("Subnet: {}", SubnetToString(SubnetForKey(best_.public_key)));
+        println("Subnet: {}", SubnetToString(SubnetForKey(best_.public_key)));
     }
 }
 

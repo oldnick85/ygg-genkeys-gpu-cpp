@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdio>
 #include <format>
-#include <print>
 #include <thread>
 
 #include <cuda_runtime.h>
@@ -18,6 +17,7 @@
 #include "../../core/ed25519.hpp"
 #include "../cpu_engine.hpp"
 #include "cuda_state.hpp"
+#include "../../util/print.hpp"
 
 extern "C"
 {
@@ -202,7 +202,7 @@ CudaEngine::~CudaEngine()
     } catch (...) {
         // A destructor must not let exceptions escape (std::terminate).
         // The catch path reports via std::fputs, which cannot throw -- unlike
-        // the std::println inside Stop().
+        // the println inside Stop().
         std::fputs("ygg cuda: error while stopping the engine\n", stderr);
     }
     if (impl_ != nullptr) {
@@ -320,8 +320,8 @@ void CudaEngine::Stop()
                        offsetof(ygg_genkeys::cuda::DeviceState, stop),
                    &kOne, 4, cudaMemcpyHostToDevice);
     if (wrc != cudaSuccess) {
-        std::println(stderr, "ygg cuda: writing the stop flag failed: {}",
-                     cudaGetErrorString(wrc));
+        println(stderr, "ygg cuda: writing the stop flag failed: {}",
+                cudaGetErrorString(wrc));
     }
     if (impl_->poller.joinable()) {
         impl_->poller.request_stop();
@@ -338,10 +338,10 @@ void CudaEngine::Stop()
         }
     }
     if (not stopped) {
-        std::println(stderr,
-                     "ygg cuda: search kernel did not stop within 5s "
-                     "(stop write rc={}); abandoning the stream",
-                     (int)wrc);
+        println(stderr,
+                "ygg cuda: search kernel did not stop within 5s "
+                "(stop write rc={}); abandoning the stream",
+                (int)wrc);
     }
     impl_->started = false;
 }

@@ -7,13 +7,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
-#include <print>
 #include <string>
 #include <thread>
 
 #include "ygg_genkeys/address.hpp"
 
 #include "../src/engine/cpu_engine.hpp"
+#include "../src/util/print.hpp"
 #include "../src/util/queue.hpp"
 
 #if defined(YGG_HAVE_CUDA)
@@ -42,8 +42,8 @@ int run_benchmarks(int argc, char** argv)
             secs = parsed;
         }
     }
-    std::println("ygg-genkeys-gpu-cpp micro-benchmarks ({}s per test)",
-                 secs);
+    println("ygg-genkeys-gpu-cpp micro-benchmarks ({}s per test)",
+            secs);
 
     // ---- SHA-512 of 32-byte messages
     {
@@ -60,8 +60,8 @@ int run_benchmarks(int argc, char** argv)
             n += 4096;
         }
         const double dt = now_secs() - t0;
-        std::println("sha512(32B)      : {:8.1} Mhashes/s  ({} total)",
-                    static_cast<double>(n) / dt / 1e6, n);
+        println("sha512(32B)      : {:8.1} Mhashes/s  ({} total)",
+               static_cast<double>(n) / dt / 1e6, n);
     }
 
     // ---- ed25519 keygen single-thread
@@ -80,8 +80,8 @@ int run_benchmarks(int argc, char** argv)
             n += 256;
         }
         const double dt = now_secs() - t0;
-        std::println("ed25519 keygen   : {:8.1} Mkeys/s (1 thread, {} total)",
-                    static_cast<double>(n) / dt / 1e6, n);
+        println("ed25519 keygen   : {:8.1} Mkeys/s (1 thread, {} total)",
+               static_cast<double>(n) / dt / 1e6, n);
     }
 
     // ---- CPU engine throughput
@@ -102,9 +102,9 @@ int run_benchmarks(int argc, char** argv)
         // drain
         while (queue.try_pop_front()) {
         }
-        std::println("cpu engine       : {:8.1} Mkeys/s ({} threads)",
-                    static_cast<double>(engine.Attempts()) / secs / 1e6,
-                    threads);
+        println("cpu engine       : {:8.1} Mkeys/s ({} threads)",
+               static_cast<double>(engine.Attempts()) / secs / 1e6,
+               threads);
     }
 
 #if defined(YGG_HAVE_CUDA)
@@ -112,8 +112,8 @@ int run_benchmarks(int argc, char** argv)
     {
         CudaEngine engine;
         if (not engine.Ok()) {
-            std::println("gpu engine       : unavailable ({})",
-                         engine.Error());
+            println("gpu engine       : unavailable ({})",
+                    engine.Error());
         } else {
             std::string name;
             int sms = 0;
@@ -130,9 +130,9 @@ int run_benchmarks(int argc, char** argv)
             engine.Stop();
             while (queue.try_pop_front()) {
             }
-            std::println("gpu engine       : {:8.1} Mkeys/s ({}, {} SMs)",
-                        static_cast<double>(engine.Attempts()) / secs / 1e6,
-                        name, sms);
+            println("gpu engine       : {:8.1} Mkeys/s ({}, {} SMs)",
+                   static_cast<double>(engine.Attempts()) / secs / 1e6,
+                   name, sms);
         }
     }
 #endif

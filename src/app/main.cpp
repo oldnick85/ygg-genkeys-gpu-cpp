@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <exception>
 #include <memory>
-#include <print>
+#include "../util/print.hpp"
 
 #include "options.hpp"
 #include "runner.hpp"
@@ -22,23 +22,25 @@ void signal_handler(int signal)
 }
 }  // namespace
 
+using ygg_genkeys::println;
+
 int main(int argc, char** argv)
 {
     try {
         const auto parsed = ygg_genkeys::ParseOptions(argc, argv, argv[0]);
         if (not parsed.ok) {
             if (not parsed.help) {
-                std::println(stderr, "error: {}", parsed.error);
+                println(stderr, "error: {}", parsed.error);
             }
-            std::println("{}", ygg_genkeys::get_version_string());
-            std::println("{}", parsed.settings.help_text.empty()
+            println("{}", ygg_genkeys::get_version_string());
+            println("{}", parsed.settings.help_text.empty()
                                        ? "usage: see --help"
                                        : parsed.settings.help_text);
             return parsed.help ? 0 : 1;
         }
         if (parsed.help) {
-            std::println("{}", ygg_genkeys::get_version_string());
-            std::println("{}", parsed.settings.help_text);
+            println("{}", ygg_genkeys::get_version_string());
+            println("{}", parsed.settings.help_text);
             return 0;
         }
 
@@ -50,7 +52,7 @@ int main(int argc, char** argv)
         return rc;
     } catch (const std::exception& e) {
         // The catch path reports via std::fputs (which cannot throw): the
-        // throwing reporters (std::println/std::format) are exactly what
+        // throwing reporters (println/std::format) are exactly what
         // could escape main otherwise.
         std::fputs("error: unhandled exception: ", stderr);
         std::fputs(e.what(), stderr);

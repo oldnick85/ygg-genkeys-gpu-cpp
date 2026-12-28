@@ -15,7 +15,8 @@ jobs:
       - name: Install build tools
         # googletest is deliberately not installed: this job exercises the
         # wrapdb wrap fallback (subprojects/gtest.wrap) -- the path every
-        # user without libgtest-dev takes.
+        # user without libgtest-dev takes. The runner's stock gcc-13 also
+        # exercises the <print> polyfill (src/util/print.hpp).
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-pip

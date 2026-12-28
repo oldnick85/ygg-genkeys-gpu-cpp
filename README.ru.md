@@ -55,7 +55,10 @@ address = 0x02 | z | остальные-биты(~pubkey)
 ## Сборка
 
 Требуется: компилятор C++23 (GCC 13+/Clang 17+), CMake ≥ 3.20 или Meson ≥ 1.2
-и, при желании GPU-бэкенд, — CUDA-тулкит. Тестовая зависимость (GoogleTest)
+и, при желании GPU-бэкенд, — CUDA-тулкит. GCC 13 работает из коробки:
+вызовы `std::print`/`std::println` идут через маленький полифилл
+`src/util/print.hpp`, откатывающийся на `std::format`, если в libstdc++
+ещё нет `<print>` (GCC 14). Тестовая зависимость (GoogleTest)
 внешняя и подхватывается автоматически: при наличии системного пакета
 (`libgtest-dev` в Debian/Ubuntu, `gtest-devel` в Fedora, `googletest` из
 Homebrew) используется он, иначе обе системы сборки на этапе конфигурирования
@@ -226,7 +229,8 @@ src/engine/         абстракция IEngine:
                                   самотест устройства) и cuda_engine.cpp
                                   (хостовая сторона CUDA Runtime API)
 src/app/            собственный CLI-парсер, цикл runner, main
-src/util/           потокобезопасная очередь, Go-форматирование интервалов
+src/util/           потокобезопасная очередь, Go-форматирование интервалов,
+                   полифилл print/println (в libstdc++ 13 нет <print>)
 tests/              googletest-набор + fe_oracle (намеренно простая эталонная
                    256-битная реализация) + сгенерированные золотые векторы
 subprojects/        gtest.wrap — зафиксированный wrapdb-wrap, подтягивающий
