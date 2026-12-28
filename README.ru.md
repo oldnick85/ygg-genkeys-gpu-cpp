@@ -1,0 +1,381 @@
+# ygg-genkeys-gpu-cpp
+
+[Русский](README.ru.md) | [English](README.md)
+
+[![CI](https://github.com/oldnick85/ygg-genkeys-gpu-cpp/actions/workflows/ci.yml/badge.svg)](https://github.com/oldnick85/ygg-genkeys-gpu-cpp/actions/workflows/ci.yml)
+[![Release](https://github.com/oldnick85/ygg-genkeys-gpu-cpp/actions/workflows/release.yml/badge.svg)](https://github.com/oldnick85/ygg-genkeys-gpu-cpp/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+GPU-ускоренный майнер «высоких адресов» Yggdrasil: C++23, CUDA-бэкенд и
+чисто процессорный запасной путь. Проект — наследник
+[yggdrasil-cpp-genkeys](https://github.com/oldnick85/yggdrasil-cpp-genkeys):
+проверенная доменная логика, соглашения командной строки и золотые тест-векторы
+перенесены из него, а криптографическое ядро переписано как код, переносимый
+между хостом и GPU, — та же арифметика исполняется и на NVIDIA GPU, и на CPU.
+
+CMake и Meson — полноправные системы сборки. Тестовый набор (googletest —
+внешняя зависимость, в репозитории ничего не вендорится) покрывает
+криптоядро, схему адресации, оба движка и командную строку; CI дополнительно
+прогоняет набор под ASan+UBSan, линтит исходники clang-tidy и публикует
+Doxygen-справку по API.
+
+## Как устроен поиск
+
+IPv6-адрес Yggdrasil для ed25519-публичного ключа (см. `src/address.go`
+в [yggdrasil-go](https://github.com/yggdrasil-network/yggdrasil-go)):
+
+```
+address = 0x02 | z | остальные-биты(~pubkey)
+```
+
+где `z` — число ведущих нулевых бит публичного ключа; второй байт адреса
+буквально кодирует его. У обычного ключа `z = 0` (адрес `200:…`); каждый
+дополнительный нулевой бит удваивает ожидаемое время поиска — поэтому `z`
+это «высота» адреса: `212:…` означает `z = 18`, `21f:…` — `z = 31`.
+
+Одна попытка: сгенерировать 32-байтовый seed → публичный ключ ed25519
+(`SHA-512` от seed, клампинг в скаляр и одно скалярное умножение на
+фиксированной базе) → посчитать ведущие нули. Вероятность `z` нулевых бит —
+`2^-z`, поэтому:
+
+| цель z | попыток   | 24-поточный CPU (0.28M/s измерено) | GPU ~3M keys/s | GPU ~10M keys/s |
+|-------|-----------|--------------------------------|----------------|-----------------|
+| 30    | 1.1·10⁹   | ~64 мин                        | ~6 мин         | ~1.8 мин        |
+| 40    | 1.1·10¹²   | ~46 дней                       | ~4.2 дня       | ~31 ч           |
+| 50    | 1.1·10¹⁵   | ~129 лет                       | ~12 лет        | ~3.6 года       |
+
+Ориентиры из открытых материалов: X25519 (переменная база — сложнее нашего
+случая с фиксированной базой) достигал 2.86M оп/с на GTX 1080
+([статья CNS'18](https://zhengfangyu.github.io/assets/papers/CNS2018-X25519.pdf));
+[ygglkan](https://github.com/averyanalex/ygglkan) (Rust + Vulkan) заявляет
+3.0 MH/s на RX 6800. Свои цифры с CUDA меряйте `ygg_genkeys_bench` на своём
+железе — CUDA-сборки также бенчмаркат GPU-движок (планируемые оптимизации —
+в Roadmap).
+
+## Сборка
+
+Требуется: компилятор C++23 (GCC 13+/Clang 17+), CMake ≥ 3.20 или Meson ≥ 1.2
+и, при желании GPU-бэкенд, — CUDA-тулкит. Тестовая зависимость (GoogleTest)
+внешняя и подхватывается автоматически: при наличии системного пакета
+(`libgtest-dev` в Debian/Ubuntu, `gtest-devel` в Fedora, `googletest` из
+Homebrew) используется он, иначе обе системы сборки на этапе конфигурирования
+скачивают зафиксированный GoogleTest v1.18.0 (Meson — через wrapdb-wrap
+`subprojects/gtest.wrap`, CMake — через FetchContent); ничего не вендорится.
+
+### CMake
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/ygg-genkeys-gpu-cpp -h
+
+# тесты + бенчмарки
+cmake --build build --target ygg_genkeys_tests ygg_genkeys_bench
+./build/ygg_genkeys_tests   # 62 теста / 14 наборов (60 в CUDA-сборке)
+./build/ygg_genkeys_bench 2  # микробенчмарки
+
+# покрытие (gcovr)
+cmake -S . -B build-cov -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON -DBUILD_BENCH=OFF
+cmake --build build-cov
+./build-cov/ygg_genkeys_tests
+gcovr -r . --txt --gcov-ignore-parse-errors suspicious_hits.warn_once_per_file
+```
+
+CUDA включается автоматически, если найден `nvcc`
+(`-DENABLE_CUDA=OFF` — отключить, `-DCMAKE_CUDA_ARCHITECTURES=native` —
+переопределить целевую архитектуру).
+
+### Meson
+
+```bash
+meson setup build-meson -Dbuildtype=release
+meson compile -C build-meson
+meson test -C build-meson        # тот же googletest-набор
+./build-meson/ygg-genkeys-gpu-cpp -h
+```
+
+Без системного GoogleTest первый `meson setup` скачивает зафиксированный
+GoogleTest v1.18.0 (`subprojects/gtest.wrap`, сеть нужна один раз) и собирает
+его как subproject; `-Dbuild_tests=false` исключает googletest полностью.
+
+CUDA-бэкенд подхватывается автоматически, если `nvcc` есть в `PATH`
+(`-Denable_cuda=false` — отключить, `-Dgpu_arch=sm_80` — вместо `native`,
+`-Dnvcc_ccbin=g++-14` — указать nvcc другой хост-компилятор).
+nvcc компилирует `src/engine/cuda/kernels.cu` через `custom_target`, и объект
+линкуется в приложение вместе с libcudart — стандартный паттерн для Meson-
+проектов, которым нужен CUDA без родной поддержки языка.
+
+Meson дополнительно даёт три цели качества:
+
+```bash
+meson compile -C build-meson docs          # Doxygen-справка -> <builddir>/doxygen/html
+meson compile -C build-meson clang-tidy   # линт исходников (конфиг: .clang-tidy)
+meson compile -C build-meson test-sanitize  # весь набор под ASan+UBSan (build-sanitize/)
+```
+
+(то же самое через `ninja -C build-meson docs clang-tidy test-sanitize`;
+CMake-сборка даёт те же цели `docs` и `clang-tidy` плюс
+`-DENABLE_SANITIZERS=ON`.)
+
+### Заметки по CUDA-сборке
+
+* `nvcc` должен быть виден **на этапе конфигурирования**. Пакет Ubuntu
+  `nvidia-cuda-toolkit` ставит его в `/usr/bin`; пакеты NVIDIA — в
+  `/usr/local/cuda/bin` (сделайте `export PATH=/usr/local/cuda/bin:$PATH`
+  перед `meson setup` и используйте свежий каталог сборки — проверка
+  тулкита кэшируется в уже сконфигурированном builddir).
+* У nvcc есть ограничение на версию хост-компилятора, зависящее от релиза
+  тулкита: `nvidia-cuda-toolkit` 12.4–12.6 в Ubuntu принимает GCC ≤ 13,
+  CUDA 12.8+ — GCC ≤ 14, GCC 15 — уже поколение CUDA 13.x. Точный максимум
+  написан прямо в сообщении об ошибке («gcc versions later than N are not
+  supported»). На передовом дистрибутиве поставьте рядом `g++-13` (или
+  `g++-14`) и укажите его nvcc: `-Dnvcc_ccbin=g++-13` (Meson) /
+  `-DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-13` (CMake). Симптом без этого —
+  `#error -- unsupported GNU version` из `crt/host_config.h`. Не глушите это
+  флагом `-allow-unsupported-compiler`: тут криптографический код, и
+  неправильно компилирующий хост-компилятор — неприемлемый риск.
+* Архитектура GPU по умолчанию `native` (установленная карта); переопределяется
+  через `-Dgpu_arch=sm_80` (Meson) / `-DCMAKE_CUDA_ARCHITECTURES=...` (CMake).
+* Обе системы сборки передают nvcc `--expt-relaxed-constexpr`: ядро и общие
+  крипто-заголовки вызывают функции-члены `std::array` (`operator[]`,
+  `data()`) из `__host__ __device__` / `__global__`-кода, а это именно те
+  host-only constexpr-вызовы, которые расширение и разрешает. Это же
+  лекарство предлагает сама диагностика nvcc; без флага — десятки
+  предупреждений `#20013-D`/`#20015-D` и жёсткая ошибка на `kernels.cu`
+  («calling a constexpr `__host__` function from a `__global__` function is
+  not allowed»).
+* В CUDA-сборках `ygg_genkeys_bench` также измеряет скорость устройства, а
+  `--gpu` отказывается стартовать при провале самотеста устройства.
+
+### Нет CUDA? Ожидаемая диагностика
+
+Бинарник, собранный без CUDA-тулкита, переводит `--gpu` на CPU с
+предупреждением:
+
+```
+warning: --gpu requested but this binary was built without CUDA support (nvcc was not available at configure time); using the CPU backend
+```
+
+CUDA-сборка без видимого устройства в авто-режиме печатает диагностику и
+работает на CPU (`--gpu` превращает отсутствие устройства в ошибку):
+
+```
+CUDA unavailable (no CUDA device visible to this process); falling back to CPU
+```
+
+## Использование
+
+```
+Usage:
+  ygg-genkeys-gpu-cpp [-t <N>] [-T <SEC>] [-z <BITS>] [-m <BITS>] [-B <N>] [-v] [-n] [--subnet] [--cpu] [--gpu] [-h]
+
+    -t, --threads <N>          worker threads (0 = all cores)
+    -T, --timeout <SEC>        stop after SEC seconds (0 = unlimited)
+    -z, --target-zeros <BITS>  stop once BITS leading zero bits are found
+    -m, --min-z <BITS>         engine hit threshold: report keys with at least BITS zero bits
+    -B, --blocks <N>           CUDA grid size in blocks (0 = autodetect)
+    -v, --verbose              verbose statistics
+    -n, --ipv6-nice            search for zero groups in the IPv6 address instead
+        --subnet               also print the /64 subnet
+        --cpu                  force the CPU backend
+        --gpu                  force the CUDA backend
+    -h, --help                 show this help message
+```
+
+CLI — небольшой собственный парсер (`src/app/options.cpp`): набор опций и
+поведение старого `yggdrasil-cpp-genkeys` сохранены, значения принимаются во
+всех обычных формах — `-t 8`, `-t8`, `-t=8`, `--threads 8`, `--threads=8` —
+и булевы флаги можно объединять: `-vn`. Формат вывода — как у старого
+инструмента:
+
+```
+----- 1.2s345ms --- 123456 keys tried
+Priv: <seed||pub, 64 байта hex>
+Pub:  <32 байта hex>
+IP:   212:b008:8352:a194:a237:4512:987e:feb0
+Subnet: 312:b008:8352:a194::/64        (с --subnet)
+```
+
+Примеры:
+
+```bash
+# классическое поведение: 8 потоков, стоп через 60 с
+./ygg-genkeys-gpu-cpp -t 8 -T 60
+
+# GPU (авто), verbose, охота z >= 30, заодно печатать подсеть
+./ygg-genkeys-gpu-cpp -v -z 30 --subnet
+
+# явный размер CUDA-сетки (число SM x N блоков по 256 потоков)
+./ygg-genkeys-gpu-cpp --gpu -B 4096 -m 12
+```
+
+## Архитектура
+
+```
+include/ygg_genkeys/  доменный слой: blobs/hex, IPv6-текст (RFC 5952),
+                   адресация (порт yggdrasil-go), кандидат, seed-последовательность,
+                   настройки
+src/core/          переносимая криптография (подмножество C++17): sha512,
+                   fe25519 (26/25-битные лимбы), ge25519 (расширенные
+                   скрученные Эдвардса + comb-таблицы фиксированной базы),
+                   ed25519 keygen — один и тот же код компилируется и как
+                   хостовый C++23, и как код устройства CUDA
+src/engine/         абстракция IEngine:
+                   cpu_engine   — пул std::jthread
+                   cuda/        — kernels.cu (постоянное ядро поиска +
+                                  самотест устройства) и cuda_engine.cpp
+                                  (хостовая сторона CUDA Runtime API)
+src/app/            собственный CLI-парсер, цикл runner, main
+src/util/           потокобезопасная очередь, Go-форматирование интервалов
+tests/              googletest-набор + fe_oracle (намеренно простая эталонная
+                   256-битная реализация) + сгенерированные золотые векторы
+subprojects/        gtest.wrap — зафиксированный wrapdb-wrap, подтягивающий
+                   GoogleTest v1.18.0 как subproject Meson при отсутствии
+                   системного пакета
+```
+
+Единственная несистемная зависимость — googletest, и она внешняя: системный
+пакет используется при наличии, иначе при конфигурировании скачивается
+зафиксированный GoogleTest v1.18.0 (wrapdb-wrap в Meson / FetchContent в
+CMake) — в репозитории ничего не вендорится. Оба
+движка выводят seed одинаково —
+`seed = base(24 случайных байта) || lane(u32 LE) || attempt(u32 LE)` —
+что делает прогоны воспроизводимыми и позволяет тестам сверять логику CPU и
+GPU.
+
+### Стратегия верификации
+
+* **золотые векторы**: keygen-векторы RFC 8032, 17 векторов seed→pub→IPv6 из
+  старого проекта, вектор `address_test.go` из yggdrasil-go и
+  сгенерированные векторы (источник истины — PyNaCl/hashlib;
+  `scripts/gen_test_vectors.py` всё перегенерирует и перепроверяет);
+* **oracle-фаззинг**: 400 случайных пар за прогон, каждая операция fe25519
+  (add/sub/mul/sq/invert/neg/parity/pack) сверяется с наивным 256-битным
+  big-integer-оракулом;
+* **симуляция ядра**: `kernels.cu` компилируется в host-симуляционном режиме
+  (`-DYGG_CUDA_HOST_SIM`) прямо в юнит-тесты — точное тело ядра исполняется
+  однопоточно, и его первые попадания обязаны совпасть с детерминированными
+  золотыми векторами поиска (в CUDA-сборке эти три теста заменяются на
+  `Cuda.RealDeviceSearch`: короткий живой поиск на видном устройстве, где
+  каждое попадание перепроверяется хостовой адресацией — отсюда 62 теста в
+  CPU-сборке и 60 с CUDA);
+* **самотест устройства**: на `--gpu` движок сначала вычисляет три вектора
+  RFC 8032 *на устройстве* и отказывается стартовать при любом несовпадении;
+* покрытие меряется gcovr (криптоядро 97–100%).
+
+## Бенчмарки
+
+Измерено на 24-поточном x86_64 десктопном CPU с RTX 3060 (gcc 15.2,
+Meson release / `-O3`; строка gpu — из CUDA-сборки):
+
+```
+sha512(32B)      :   4.3 M хэшей/с  (1 поток)
+ed25519 keygen   :  0.02 M ключей/с  (1 поток)
+cpu engine       :  0.28 M ключей/с  (24 потока)
+gpu engine       :      6 M ключей/с  (RTX 3060, 28 SM)
+```
+
+Один keygen (≈45 мкс) — это >99% скалярного умножения на фиксированной базе:
+доля SHA-512 ничтожна, и тюнинг одного хэша ничего не сдвинет. 24 потока не
+дают 24× от одного: на SMT-десктопе пул занимает оба соседних логических
+ядра, и арифметика, упирающаяся в АЛУ, получает ≈0.5× эффективности на поток
+(измерено 0.28M/s против ≈0.53M/s в идеале). Процессорное ядро — намеренно
+простое и переносимое (26/25-битные лимбы, инверсия обычным
+square-and-multiply); плановые оптимизации — в Roadmap. С `-march=native` тот
+же код обычно выигрывает ещё десятки процентов:
+
+```bash
+meson setup build-native -Dbuildtype=release -Dcpp_args="-march=native"
+```
+
+На GPU тот же keygen исполняется внутри постоянного ядра, одна линия на
+поток; в живом поиске (`-v`) та же RTX 3060 первого поколения держит
+≈7.1 Mkeys/s (2-секундный срез bench выше — ≈6 Mkeys/s).
+
+## Замечания о безопасности
+
+* База seed на прогон берётся из CSPRNG ОС (`std::random_device`,
+  `getrandom(2)` в Linux), но внутри прогона seed — последовательность
+  счётчика, ровно как схема `++seed` старого инструмента. **Используйте одну
+  пару ключей на прогон**; не собирайте несколько пар из одного запуска.
+* Порог движка (`-m`) влияет только на то, *какие* попадания печатаются; он
+  не меняет то, какие ключи существуют.
+* Ключи не покидают процесс; попадания печатаются и нигде не сохраняются.
+
+## Документация
+
+Справка по API генерируется Doxygen прямо из исходников (каждый заголовок
+несёт doc-комментарии `\file`/`\brief`) — локально:
+
+```bash
+meson compile -C build-meson docs        # -> build-meson/doxygen/html/index.html
+cmake --build build --target docs       # та же цель в CMake-сборке
+```
+
+При каждом пуше в `main` CI перепубликовывает справку в ветку `gh-pages`
+(GitHub Pages). Лендинг — `docs/mainpage.hpp`; шаблон конфигурации —
+`docs/Doxyfile.in`.
+
+## Качество кода
+
+* **clang-tidy** — курируемый набор проверок в `.clang-tidy`; в hard-error
+  входит `modernize-avoid-c-arrays`, так что возвращение `uint8_t addr[16]`
+  валит линт. Локально: `meson compile -C build-meson clang-tidy` (или
+  `scripts/run_clang_tidy.sh <builddir>`). У `kernels.cu` нет записи в
+  compile_commands.json (nvcc запускается через custom_target), но его логика
+  всё равно линтится через `tests/test_cuda.cpp`, включающий его в режиме
+  host-симуляции.
+* **Санитайзеры** — `meson compile -C build-meson test-sanitize` (или
+  `scripts/test_sanitizers.sh`) собирает отдельную CPU-only копию с
+  `-Db_sanitize=address,undefined` и гонит весь набор под AddressSanitizer +
+  UndefinedBehaviorSanitizer.
+* **Покрытие** — см. раздел CMake выше (gcovr, криптоядро 97–100%).
+* **CI** (`.github/workflows/`) — на каждый push/PR: сборка и тесты CPU
+  (Meson и CMake), настоящая nvcc-сборка CUDA (тесты устройства скипаются на
+  CPU-only раннерах), clang-tidy, санитайзер-прогон и сборка Doxygen; теги
+  `v*` дополнительно нарезают релиз с исходниками и переносимым CPU-бинарём.
+  Добавьте self-hosted раннер с GPU в job `build-cuda` (или отдельный
+  workflow), чтобы получать тесты устройства на реальном железе в CI.
+
+## Стиль кода
+
+Помимо проверок clang-tidy, в кодовой базе три соглашения:
+
+* логические операторы пишутся `not` / `and` / `or` (альтернативные
+  написания), никогда `!` / `&&` / `||`;
+* буферы фиксированного размера — `std::array<uint8_t, N>` (или построенные
+  на нём типы `Blob`), никогда C-массивы;
+* строки — `std::string` / `std::string_view`, никогда `char`-буферы.
+
+Криптоядро в `src/core/` дополнительно держится в подмножестве C++17
+(без исключений, RTTI и аллокаций), чтобы те же заголовки компилировались и
+как хостовой C++23, и как код устройства CUDA — см. `src/core/portable.hpp`.
+
+## Roadmap
+
+* инверсия через стандартную цепочку сложений и пакетная инверсия (≈3× к keygen);
+* восстановление x через sqrt в `ge_encode` (в стиле ref10);
+* comb-окна radix-8/16 и куски таблиц в shared memory;
+* `OpenCL`-бэкенд рядом с CUDA (разрез `IEngine` держит это изолированным).
+
+## Благодарности и лицензии
+
+* `yggdrasil-cpp-genkeys` (MIT, oldnick85) — предшественник, CPU-only майнер
+  того же автора. Соглашения CLI, правила сравнения кандидатов,
+  потокобезопасная очередь, Go-форматирование интервалов, схема seed-счётчика
+  и набор золотых тест-векторов происходят оттуда.
+* [yggdrasil-go](https://github.com/yggdrasil-network/yggdrasil-go) (LGPLv3,
+  со специальным исключением — см. его файл LICENSE) — схема адресации
+  Yggdrasil (`src/address/address.go`: AddrForKey / SubnetForKey),
+  пере-реализованная здесь в `src/core/ygg_address.hpp`; эталонный вектор из
+  его `address_test.go` используется в тестах.
+* [googletest](https://github.com/google/googletest) (BSD-3-Clause) —
+  тестовый фреймворк, подключён как внешняя зависимость: системный пакет при
+  наличии, иначе зафиксированный v1.18.0, скачиваемый при конфигурировании
+  (wrapdb-wrap в Meson / FetchContent в CMake) — ничего не вендорится.
+  CLI-парсер написан руками и вовсе не содержит стороннего кода.
+* Реализация ed25519/curve25519 в `src/core/` написана для этого проекта и
+  валидирована по тест-векторам RFC 8032, PyNaCl-векторам и независимому
+  big-integer-оракулу.
+
+Проект лицензирован по MIT — см. [LICENSE](LICENSE).

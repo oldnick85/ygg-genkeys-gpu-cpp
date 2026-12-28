@@ -1,0 +1,23 @@
+# Build directories (in-tree, as used by the project docs)
+build*/
+# Meson subprojects: wrap files are tracked, downloaded artifacts are not
+subprojects/*
+!subprojects/*.wrap
+# Meson/CMake generated dependency files that may land at the root
+compile_commands.json
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Python (scripts/gen_test_vectors.py)
+__pycache__/
+*.pyc
+.venv/
+
+# Coverage artifacts
+*.gcda
+*.gcno
+*.gcov

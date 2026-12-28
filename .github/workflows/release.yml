@@ -1,0 +1,41 @@
+name: release
+
+# Source + binary tarballs for every v* tag. The binary is the portable
+# CPU-only build (GitHub-hosted runners have no NVIDIA GPU); build a CUDA
+# binary from source on your machine for the GPU backend.
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pip libgtest-dev
+          pip install meson ninja
+      - name: Build (release, CPU)
+        run: |
+          meson setup build -Dbuildtype=release -Denable_cuda=false
+          meson compile -C build
+      - name: Smoke test
+        run: |
+          ./build/ygg-genkeys-gpu-cpp --help
+          ./build/ygg-genkeys-gpu-cpp --cpu -T 1 -m 8
+      - name: Package
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/ygg-genkeys-gpu-cpp-$VER
+          cp build/ygg-genkeys-gpu-cpp dist/ygg-genkeys-gpu-cpp-$VER/
+          cp README.md README.ru.md LICENSE dist/ygg-genkeys-gpu-cpp-$VER/
+          tar -czf dist/ygg-genkeys-gpu-cpp-$VER-linux-x64-cpu.tar.gz \
+              -C dist ygg-genkeys-gpu-cpp-$VER
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.tar.gz
+          generate_release_notes: true

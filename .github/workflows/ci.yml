@@ -1,0 +1,124 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-cpu:
+    name: build & test (CPU, Meson, GCC; googletest via wrap)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        # googletest is deliberately not installed: this job exercises the
+        # wrapdb wrap fallback (subprojects/gtest.wrap) -- the path every
+        # user without libgtest-dev takes.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pip
+          pip install meson ninja
+      - name: Configure
+        run: meson setup build -Dbuildtype=release -Denable_cuda=false
+      - name: Build
+        run: meson compile -C build
+      - name: Test
+        run: meson test -C build --print-errorlogs
+      - name: Smoke test (--help)
+        run: ./build/ygg-genkeys-gpu-cpp --help
+      - name: Smoke test (1 second CPU search)
+        run: ./build/ygg-genkeys-gpu-cpp --cpu -T 1 -m 8
+
+  build-cmake:
+    name: build & test (CPU, CMake; googletest via FetchContent)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # googletest is deliberately not installed: this job exercises the
+      # FetchContent fallback (pinned GoogleTest v1.18.0) -- the CMake
+      # counterpart of the Meson wrapdb wrap job above.
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_CUDA=OFF
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  build-cuda:
+    name: build & test (CUDA via nvcc; device tests skip on CPU runners)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CUDA toolkit and a host compiler it accepts
+        # Ubuntu 24.04 archives carry CUDA 12.0, which supports gcc <= 12;
+        # the runner's default g++ is newer, so point nvcc at g++-12.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nvidia-cuda-toolkit g++-12 meson ninja-build libgtest-dev
+      - name: Configure
+        run: meson setup build-cuda -Dbuildtype=release -Dnvcc_ccbin=g++-12 -Dgpu_arch=sm_80
+      - name: Build
+        run: meson compile -C build-cuda
+      - name: Test (CUDA tests skip without a device)
+        run: meson test -C build-cuda --print-errorlogs
+      - name: Smoke test (--help)
+        run: ./build-cuda/ygg-genkeys-gpu-cpp --help
+
+  clang-tidy:
+    name: clang-tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-tidy meson ninja-build python3 libgtest-dev
+      - name: Configure (generates compile_commands.json)
+        run: meson setup build -Denable_cuda=false
+      - name: "Run clang-tidy (config: .clang-tidy)"
+        run: scripts/run_clang_tidy.sh build
+
+  sanitizers:
+    name: ASan + UBSan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pip libgtest-dev
+          pip install meson ninja
+      - name: Run the suite under AddressSanitizer + UndefinedBehaviorSanitizer
+        run: scripts/test_sanitizers.sh
+
+  docs:
+    name: doxygen
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y doxygen python3-pip libgtest-dev
+          pip install meson ninja
+      - name: Configure
+        run: meson setup build -Denable_cuda=false
+      - name: Generate API documentation
+        run: meson compile -C build docs
+      - name: Check that the HTML landing page exists
+        run: test -f build/doxygen/html/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-docs
+          path: build/doxygen/html/
+          retention-days: 14
+      - name: Publish to GitHub Pages (main only)
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: build/doxygen/html
+          force_orphan: true

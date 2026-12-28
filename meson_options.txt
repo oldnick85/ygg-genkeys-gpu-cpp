@@ -1,0 +1,36 @@
+option(
+  'build_tests',
+  type: 'boolean',
+  value: true,
+  description: 'Build the unit tests (googletest)',
+)
+option(
+  'build_bench',
+  type: 'boolean',
+  value: true,
+  description: 'Build the micro benchmarks',
+)
+option(
+  'enable_cuda',
+  type: 'boolean',
+  value: true,
+  description: 'Enable the CUDA backend (requires the nvcc toolkit)',
+)
+option(
+  'gpu_arch',
+  type: 'string',
+  value: 'native',
+  description: 'CUDA -arch flag value passed to nvcc (native, sm_80, ...)',
+)
+option(
+  'nvcc_ccbin',
+  type: 'string',
+  value: '',
+  description: 'Host compiler nvcc should use via -ccbin (e.g. g++-13 when the system gcc is too new for CUDA)',
+)
+option(
+  'enable_coverage',
+  type: 'boolean',
+  value: false,
+  description: 'Build with coverage instrumentation',
+)

@@ -1,0 +1,53 @@
+# clang-tidy configuration for ygg-genkeys-gpu-cpp.
+#
+# Run over the project's own sources with the compile_commands.json of an
+# existing build directory:
+#
+#     scripts/run_clang_tidy.sh build          # from the repo root
+#     meson compile -C build clang-tidy         # or via the build target
+#
+# (the CMake build exposes the same `clang-tidy` target).
+#
+# The project conventions this config guards:
+#   * no C-style arrays (`uint8_t addr[16]` etc.) -> modernize-avoid-c-arrays
+#     is a hard error; use std::array;
+#   * strings are std::string / std::string_view;
+#   * logical operators are spelled not / and / or (see README, Code style);
+#   * `#pragma once` is used in every header: gcc/clang/nvcc (EDG) and MSVC
+#     all support it, so portability-avoid-pragma-once (a guard against
+#     exotic preprocessors this project does not target) is disabled below.
+#   * Function-style casts (`(uint8_t)(x >> 8)`) are the established style
+#     of the crypto core (device-compiled headers included); rewriting the
+#     ~300 sites as static_cast is churn without benefit, so newer
+#     clang-tidy versions that flag them find the check disabled here.
+#   * Test vector tables use positional aggregate init; designated
+#     initializers are not worth the churn there.
+#
+# Findings in system headers (CUDA toolkit, googletest) are not reported
+# (see HeaderFilterRegex). The clang-analyzer and readability findings are
+# advisory: they surface real questions but are not hard errors; grow
+# WarningsAsErrors as the codebase settles.
+---
+Checks: >
+  bugprone-*,
+  clang-analyzer-*,
+  concurrency-*,
+  modernize-*,
+  performance-*,
+  portability-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-signed-bitwise,
+  -modernize-avoid-c-style-cast,
+  -modernize-use-designated-initializers,
+  -modernize-use-trailing-return-type,
+  -portability-avoid-pragma-once,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+
+WarningsAsErrors: >
+  bugprone-use-after-move,
+  bugprone-dangling-handle,
+  modernize-avoid-c-arrays
+
+# Diagnostics from the project's own headers (paths can be relative or
+# absolute depending on the generator).
+HeaderFilterRegex: '.*[/\\](src|include|tests)/.*'

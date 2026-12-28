@@ -1,0 +1,64 @@
+# Doxygen configuration for @PROJECT_NAME@ @PROJECT_VERSION@.
+#
+# This file is processed by the build system (Meson `configure_file`; CMake
+# uses doxygen_add_docs with equivalent settings) and run from the build
+# directory. Edit docs/Doxyfile.in, not the generated copy.
+
+DOXYFILE_ENCODING      = UTF-8
+PROJECT_NAME           = "@PROJECT_NAME@"
+PROJECT_NUMBER         = @PROJECT_VERSION@
+PROJECT_BRIEF          = "GPU-accelerated miner for Yggdrasil high addresses (CPU + CUDA backends)"
+PROJECT_LOGO           =
+
+OUTPUT_DIRECTORY       = @OUTPUT@
+CREATE_SUBDIRS         = NO
+
+# Input: the documentation landing page plus the whole own source tree.
+# Generated build trees are excluded from diagnostics via EXCLUDE_PATTERNS.
+INPUT                  = @INPUT@
+FILE_PATTERNS          = *.hpp *.cpp *.cu
+RECURSIVE              = YES
+EXCLUDE_PATTERNS       = */build*/*
+EXTENSION_MAPPING      = cu=c++
+
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HTML_OUTPUT            = html
+GENERATE_TREEVIEW      = YES
+DISABLE_INDEX          = NO
+FULL_SIDEBAR           = NO
+# AUTO was removed in doxygen >= 1.10.2 (split into AUTO_LIGHT / AUTO_DARK
+# following the user's system theme); AUTO_LIGHT preserves the old default.
+HTML_COLORSTYLE        = AUTO_LIGHT
+
+GENERATE_XML           = NO
+GENERATE_RTF           = NO
+GENERATE_MAN           = NO
+GENERATE_DOCBOOK       = NO
+
+# Extract everything (also undocumented members) so the reference is
+# complete; undocumented symbols still show up in the lists.
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = NO
+EXTRACT_STATIC         = YES
+EXTRACT_ANON_NSPACES  = NO
+HIDE_UNDOC_MEMBERS     = NO
+HIDE_UNDOC_CLASSES     = NO
+
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+VERBATIM_HEADERS       = YES
+
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = NO
+WARN_NO_PARAMDOC       = NO
+
+# The landing page is docs/mainpage.hpp (its \mainpage command is picked up
+# automatically because docs/ is part of INPUT).
+HAVE_DOT               = NO
+DOT_GRAPH_MAX_NODES    = 50
+
+SEARCHENGINE           = YES

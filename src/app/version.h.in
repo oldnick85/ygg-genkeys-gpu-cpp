@@ -1,0 +1,17 @@
+// version.h.in -- configured by CMake and Meson.
+#pragma once
+
+#include <string>
+
+namespace ygg_genkeys
+{
+
+inline constexpr const char* kVersion = "@PROJECT_VERSION@";
+inline constexpr const char* kName = "@PROJECT_NAME@";
+
+inline std::string get_version_string()
+{
+    return std::string(kName) + " " + std::string(kVersion);
+}
+
+}  // namespace ygg_genkeys
