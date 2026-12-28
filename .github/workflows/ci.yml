@@ -97,6 +97,11 @@ jobs:
   docs:
     name: doxygen
     runs-on: ubuntu-24.04
+    # The gh-pages publish step below pushes with GITHUB_TOKEN; without this
+    # grant the token stays read-only (the repo default) and the push fails
+    # with 403 "Permission to ... denied to github-actions[bot]".
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Install tools

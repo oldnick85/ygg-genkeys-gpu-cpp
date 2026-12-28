@@ -1,17 +1,18 @@
 /// \file
-/// \brief print/println with an automatic fallback for libstdc++ without
-/// <print> (GCC 13).
+/// \brief `print`/`println` with an automatic fallback for libstdc++ without
+/// `<print>` (GCC 13).
 ///
-/// The application reports through the C++23 std::print/std::println family,
-/// which libstdc++ only ships since GCC 14 (Clang driving libstdc++ 13
-/// headers is affected likewise) -- while <format> itself has been complete
-/// there since GCC 13. This header exposes ygg_genkeys::print / println with
-/// the std signatures: on toolchains that do provide <print> they are
-/// aliases of the std ones (identical behaviour, zero overhead); otherwise
-/// the same signatures are implemented over std::format plus std::cout /
-/// std::FILE* writes. Call sites therefore use the unqualified names.
-/// Define YGG_FORCE_PRINT_FALLBACK to exercise the fallback branch on a
-/// modern toolchain (the CI gcc-13 runners exercise it naturally).
+/// The application reports through the C++23 `std::print`/`std::println`
+/// family, which libstdc++ only ships since GCC 14 (Clang driving libstdc++
+/// 13 headers is affected likewise) -- while `<format>` itself has been
+/// complete there since GCC 13. This header exposes `ygg_genkeys::print` /
+/// `println` with the std signatures: on toolchains that do provide `<print>`
+/// they are aliases of the std ones (identical behaviour, zero overhead);
+/// otherwise the same signatures are implemented over `std::format` plus
+/// `std::cout` / `std::FILE*` writes. Call sites therefore use the
+/// unqualified names. Define `YGG_FORCE_PRINT_FALLBACK` to exercise the
+/// fallback branch on a modern toolchain (the CI gcc-13 runners exercise it
+/// naturally).
 #pragma once
 
 #include <cstdio>
