@@ -60,7 +60,7 @@ int run_benchmarks(int argc, char** argv)
             n += 4096;
         }
         const double dt = now_secs() - t0;
-        println("sha512(32B)      : {:8.1} Mhashes/s  ({} total)",
+        println("sha512(32B)      : {:8.2f} Mhashes/s  ({} total)",
                static_cast<double>(n) / dt / 1e6, n);
     }
 
@@ -80,7 +80,31 @@ int run_benchmarks(int argc, char** argv)
             n += 256;
         }
         const double dt = now_secs() - t0;
-        println("ed25519 keygen   : {:8.1} Mkeys/s (1 thread, {} total)",
+        println("ed25519 keygen   : {:8.2f} Mkeys/s (1 thread, {} total)",
+               static_cast<double>(n) / dt / 1e6, n);
+    }
+
+    // ---- ed25519 keygen single-thread, batched inversion (16 per batch)
+    {
+        const crypto::CombTables& tab = HostTables();
+        constexpr int kBatch = crypto::kKeygenBatch;
+        std::array<std::array<uint8_t, 32>, kBatch> seeds{};
+        std::array<std::array<uint8_t, 32>, kBatch> pubs{};
+        for (int j = 0; j < kBatch; ++j) {
+            seeds[j].fill((uint8_t)(j + 1));
+        }
+        uint64_t n = 0;
+        const double t0 = now_secs();
+        while (now_secs() - t0 < secs) {
+            for (int i = 0; i < 16; ++i) {
+                crypto::ed25519_pub_batch(pubs.data(), seeds.data(), kBatch,
+                                          tab);
+                seeds[0][31] = pubs[0][0];
+            }
+            n += 16 * kBatch;
+        }
+        const double dt = now_secs() - t0;
+        println("ed25519 keygen(b) : {:8.2f} Mkeys/s (1 thread, batched, {} total)",
                static_cast<double>(n) / dt / 1e6, n);
     }
 
@@ -102,7 +126,7 @@ int run_benchmarks(int argc, char** argv)
         // drain
         while (queue.try_pop_front()) {
         }
-        println("cpu engine       : {:8.1} Mkeys/s ({} threads)",
+        println("cpu engine       : {:8.2f} Mkeys/s ({} threads)",
                static_cast<double>(engine.Attempts()) / secs / 1e6,
                threads);
     }
@@ -130,7 +154,7 @@ int run_benchmarks(int argc, char** argv)
             engine.Stop();
             while (queue.try_pop_front()) {
             }
-            println("gpu engine       : {:8.1} Mkeys/s ({}, {} SMs)",
+            println("gpu engine       : {:8.2f} Mkeys/s ({}, {} SMs)",
                    static_cast<double>(engine.Attempts()) / secs / 1e6,
                    name, sms);
         }

@@ -58,15 +58,6 @@ YGG_DV constexpr std::array<uint32_t, 10> kD2{{
     0x0f3d130u, 0x3407977u, 0x19ce331u, 0x1c56dffu, 0x0901b67u,
 }};
 
-// p - 2 in little-endian bytes: the inversion exponent.
-// YGG_DV: read at a runtime index inside fe_invert, so the device pass needs
-// the __device__ annotation (see the comment on kIv in sha512.hpp).
-YGG_DV constexpr std::array<uint8_t, 32> kInvExp{{
-    0xeb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f,
-}};
-
 // ----------------------------------------------------------------- constants
 
 YGG_HD inline Fe25519 fe_zero()
@@ -267,18 +258,69 @@ YGG_HD inline Fe25519 fe_sq(const Fe25519& a)
 
 // ----------------------------------------------------------------- inversion
 
-/// z^(p-2) via a plain square-and-multiply ladder over the bits of p-2.
-/// (A specialised addition chain and batch inversion are roadmap items.)
+/// x^(2^k): k repeated squarings (building block of the chain below).
+YGG_HD inline Fe25519 fe_pow_2k(Fe25519 x, int k)
+{
+    for (int i = 0; i < k; ++i) {
+        x = fe_sq(x);
+    }
+    return x;
+}
+
+/// z^(p-2) via the standard addition chain for p-2 = 2^255-21: 254
+/// squarings + 11 multiplications (a plain square-and-multiply ladder over
+/// the bits of p-2 needs 254 + 253 -- the exponent is 253 ones out of
+/// 255 bits). Each line below shows how the exponent is assembled:
+///   z11 = z9*z2   z31 = z22*z9 = 2^5-1
+///   (2^k-1)^(2^k) * (2^k-1) = 2^(2k)-1   -- the "raise and merge" step
+///   2^40-1, 2^50-1, 2^100-1, 2^200-1, 2^250-1 by the same pattern, and
+///   (2^250-1)^(2^5) * z11 = 2^5*(2^250-1) + 11 = 2^255-21 = p-2.
 YGG_HD inline Fe25519 fe_invert(const Fe25519& z)
 {
-    Fe25519 r = fe_one();
-    for (int i = 254; i >= 0; --i) {
-        r = fe_sq(r);
-        if ((kInvExp[i >> 3] >> (i & 7)) & 1) {
-            r = fe_mul(r, z);
-        }
+    const Fe25519 z2 = fe_sq(z);          // z^2
+    const Fe25519 z4 = fe_sq(z2);         // z^4
+    const Fe25519 z8 = fe_sq(z4);         // z^8
+    const Fe25519 z9 = fe_mul(z8, z);     // z^9
+    const Fe25519 z11 = fe_mul(z9, z2);   // z^11
+    const Fe25519 z22 = fe_sq(z11);       // z^22
+    const Fe25519 z31 = fe_mul(z22, z9);  // z^31 = z^(2^5-1)
+
+    const Fe25519 z2_10 = fe_mul(fe_pow_2k(z31, 5), z31);      // z^(2^10-1)
+    const Fe25519 z2_20 = fe_mul(fe_pow_2k(z2_10, 10), z2_10); // z^(2^20-1)
+    const Fe25519 z2_40 = fe_mul(fe_pow_2k(z2_20, 20), z2_20); // z^(2^40-1)
+    const Fe25519 z2_50 = fe_mul(fe_pow_2k(z2_40, 10), z2_10); // z^(2^50-1)
+    const Fe25519 z2_100 = fe_mul(fe_pow_2k(z2_50, 50), z2_50);  // z^(2^100-1)
+    const Fe25519 z2_200 = fe_mul(fe_pow_2k(z2_100, 100), z2_100); // z^(2^200-1)
+    const Fe25519 z2_250 = fe_mul(fe_pow_2k(z2_200, 50), z2_50);   // z^(2^250-1)
+    // 2^5*(2^250-1) + 11 = 2^255-21 = p-2
+    return fe_mul(fe_pow_2k(z2_250, 5), z11);
+}
+
+/// Montgomery batch inversion: n inversions for the price of one fe_invert
+/// plus 3*(n-1) multiplications (prefix products, one inversion, then an
+/// unwind that recovers every element). `pre` is n elements of scratch;
+/// zs[0..n) holds the inputs on entry and their inverses on return.
+///
+/// Precondition: every input nonzero -- a single zero poisons the whole
+/// batch (the prefix product becomes 0 and every "inverse" is garbage).
+/// The project's call sites only ever invert projective Z coordinates,
+/// which are never zero, so the precondition holds by construction.
+YGG_HD inline void fe_invert_batch(Fe25519* zs, Fe25519* pre, int n)
+{
+    if (n <= 0) {
+        return;
     }
-    return r;
+    pre[0] = zs[0];
+    for (int i = 1; i < n; ++i) {
+        pre[i] = fe_mul(pre[i - 1], zs[i]);
+    }
+    Fe25519 inv = fe_invert(pre[n - 1]);
+    for (int i = n - 1; i > 0; --i) {
+        const Fe25519 zi = fe_mul(pre[i - 1], inv);  // zs[i]^-1
+        inv = fe_mul(inv, zs[i]);                   // (z_0*...*z_{i-1})^-1
+        zs[i] = zi;
+    }
+    zs[0] = inv;
 }
 
 // ---------------------------------------------------------------- comparisons

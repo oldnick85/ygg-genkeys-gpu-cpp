@@ -87,3 +87,28 @@ TEST(Ed25519, KeygenDeterminismAndKeySpaceSanity)
     ed25519_pub(p2, seed, tab);
     EXPECT_TRUE(memcmp(p1.data(), p2.data(), 32) != 0);
 }
+
+TEST(Ed25519, KeygenBatchMatchesSingle)
+{
+    CombTables tab;
+    build_comb_tables(tab);
+    // The batched keygen (one Montgomery batch inversion for the whole
+    // batch) must be bit-identical to the single-key path, including the
+    // partial tail n < kKeygenBatch that bounded runs finish with.
+    constexpr int kBatch = kKeygenBatch;
+    std::array<std::array<uint8_t, 32>, kBatch> seeds{};
+    for (int j = 0; j < kBatch; ++j) {
+        seeds[j].fill((uint8_t)(j * 17 + 1));
+        seeds[j][31] = (uint8_t)j;
+    }
+    std::array<std::array<uint8_t, 32>, kBatch> pubs{};
+    constexpr std::array<int, 3> kSizes{kBatch, kBatch - 1, 1};
+    for (const int n : kSizes) {
+        ed25519_pub_batch(pubs.data(), seeds.data(), n, tab);
+        for (int j = 0; j < n; ++j) {
+            std::array<uint8_t, 32> single{};
+            ed25519_pub(single, seeds[j], tab);
+            EXPECT_TRUE(memcmp(pubs[j].data(), single.data(), 32) == 0);
+        }
+    }
+}

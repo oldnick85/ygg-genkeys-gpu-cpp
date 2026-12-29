@@ -81,17 +81,24 @@ YGG_HD inline Ge25519 ge_double(const Ge25519& p)
     return ge_add(p, p);
 }
 
-/// Encode a point: 32 bytes, little-endian canonical y, sign bit of x in
-/// the top bit of the last byte.
-YGG_HD inline void ge_encode(std::array<uint8_t, 32>& out, const Ge25519& p)
+/// Encode a point given the precomputed inverse of its Z: the batched
+/// keygen path amortises one fe_invert_batch call over many points.
+YGG_HD inline void ge_encode_zinv(std::array<uint8_t, 32>& out,
+                                   const Ge25519& p, const Fe25519& zinv)
 {
-    const Fe25519 z = fe_invert(p.Z);
-    const Fe25519 x = fe_mul(p.X, z);
-    const Fe25519 y = fe_mul(p.Y, z);
+    const Fe25519 x = fe_mul(p.X, zinv);
+    const Fe25519 y = fe_mul(p.Y, zinv);
     std::array<uint8_t, 32> xb{};
     fe_to_bytes(x, xb);
     fe_to_bytes(y, out);
     out[31] |= (uint8_t)((xb[0] & 1u) << 7);
+}
+
+/// Encode a point: 32 bytes, little-endian canonical y, sign bit of x in
+/// the top bit of the last byte.
+YGG_HD inline void ge_encode(std::array<uint8_t, 32>& out, const Ge25519& p)
+{
+    ge_encode_zinv(out, p, fe_invert(p.Z));
 }
 
 /// On-curve test used by the unit tests (2*(y^2 - x^2 - 1) == d2*x^2*y^2).

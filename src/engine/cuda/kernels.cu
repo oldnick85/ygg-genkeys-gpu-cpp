@@ -53,6 +53,11 @@ YGG_HD inline bool bytes_equal(const uint8_t* a, const uint8_t* b, int n)
 
 /// Persistent search kernel: each thread owns one lane and loops attempts
 /// until the host sets state->stop. Hits are written to the ring.
+///
+/// Each iteration generates crypto::kKeygenBatch keys and pays one
+/// Montgomery batch inversion for the whole batch (the per-lane point
+/// scratch lives in local memory; halve crypto::kKeygenBatch in
+/// ed25519.hpp if a GPU ever shows local-memory pressure).
 YGG_KERNEL void search_kernel(const crypto::CombTables* tables,
                               const uint8_t* base24, DeviceState* state)
 {
@@ -60,43 +65,55 @@ YGG_KERNEL void search_kernel(const crypto::CombTables* tables,
         blockIdx.x * blockDim.x + threadIdx.x;
     uint32_t threshold = state->threshold;
     uint32_t attempt = 0;
+    uint32_t pending = 0;  // attempts since the last counter flush
+    constexpr int kBatch = crypto::kKeygenBatch;
+    std::array<std::array<uint8_t, 32>, kBatch> seeds{};
+    std::array<std::array<uint8_t, 32>, kBatch> pubs{};
 #if defined(YGG_CUDA_HOST_SIM)
     const uint32_t kSimMaxAttempts = 8192;  // bounded run for unit tests
 #endif
     while (state->stop == 0) {
+        uint32_t n = kBatch;
 #if defined(YGG_CUDA_HOST_SIM)
         if (attempt >= kSimMaxAttempts) {
             break;
         }
-#endif
-        std::array<uint8_t, 32> seed{};
-        make_seed(seed, base24, lane, attempt);
-        std::array<uint8_t, 32> pub{};
-        crypto::ed25519_pub(pub, seed, *tables);
-        const uint32_t z = crypto::leading_zero_bits(pub);
-        if (z >= threshold) {
-            // Reserve the slot, then publish via the generation sequence:
-            // odd seq marks the record as being written, the data write is
-            // fenced, and even seq (2g+2) marks it complete. The host only
-            // accepts a record whose seq matches 2g+2 exactly.
-            const uint32_t g = atomicAdd(&state->hit_count, 1u);
-            HitRecord& h = state->ring[g & (kRingSize - 1)];
-            h.seq = 2 * g + 1;
-            __threadfence();
-            h.seed = seed;
-            h.pub = pub;
-            h.zero_bits = z;
-            __threadfence();
-            h.seq = 2 * g + 2;
+        if (kSimMaxAttempts - attempt < n) {
+            n = kSimMaxAttempts - attempt;
         }
-        ++attempt;  // wraps at 2^32; documented
-        // 256-attempt batches: the counter becomes visible to the host
+#endif
+        for (int j = 0; j < (int)n; ++j) {
+            make_seed(seeds[j], base24, lane, attempt + (uint32_t)j);
+        }
+        crypto::ed25519_pub_batch(pubs.data(), seeds.data(), (int)n, *tables);
+        for (int j = 0; j < (int)n; ++j) {
+            const uint32_t z = crypto::leading_zero_bits(pubs[j]);
+            if (z >= threshold) {
+                // Reserve the slot, then publish via the generation sequence:
+                // odd seq marks the record as being written, the data write is
+                // fenced, and even seq (2g+2) marks it complete. The host only
+                // accepts a record whose seq matches 2g+2 exactly.
+                const uint32_t g = atomicAdd(&state->hit_count, 1u);
+                HitRecord& h = state->ring[g & (kRingSize - 1)];
+                h.seq = 2 * g + 1;
+                __threadfence();
+                h.seed = seeds[j];
+                h.pub = pubs[j];
+                h.zero_bits = z;
+                __threadfence();
+                h.seq = 2 * g + 2;
+            }
+        }
+        attempt += n;  // wraps at 2^32; documented
+        pending += n;
+        // Flush every 256 attempts: the counter becomes visible to the host
         // within ~a second per thread, and the (volatile) threshold pick-up
         // stays fresh; the shared-atomic traffic is ~1/256 of keygen. The
         // first real-GPU run used 4096 batches: at ~1e2 keys/s/thread no
         // thread ever reached a flush, so the host saw "0 keys/s" forever.
-        if ((attempt & 0xffu) == 0xffu) {  // every 256 attempts
-            ygg_atomic_add64(&state->attempts, 256);
+        if (pending >= 256u) {
+            ygg_atomic_add64(&state->attempts, pending);
+            pending = 0;
             threshold = state->threshold;   // pick up host updates
         }
     }

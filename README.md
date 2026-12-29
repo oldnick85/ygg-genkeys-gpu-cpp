@@ -39,11 +39,11 @@ One attempt is: draw a 32-byte seed → ed25519 public key
 multiplication) → count leading zeros. The probability of `z` zero bits is
 `2^-z`, so:
 
-| target z | attempts | 24-thread CPU (0.28M/s measured) | GPU ~3M keys/s | GPU ~10M keys/s |
+| target z | attempts | 24-thread CPU (0.47M/s measured) | GPU ~3M keys/s | GPU ~12M keys/s |
 |---------|------------|------------------------------|----------------|-----------------|
-| 30      | 1.1·10⁹    | ~64 min                      | ~6 min         | ~1.8 min        |
-| 40      | 1.1·10¹²   | ~46 days                     | ~4.2 days      | ~31 h           |
-| 50      | 1.1·10¹⁵   | ~129 years                   | ~12 years      | ~3.6 years      |
+| 30      | 1.1·10⁹    | ~38 min                      | ~6 min         | ~1.5 min        |
+| 40      | 1.1·10¹²   | ~27 days                     | ~4.2 days      | ~25 h           |
+| 50      | 1.1·10¹⁵   | ~76 years                    | ~12 years      | ~3.0 years      |
 
 Reference points from public material: X25519 (variable base — harder than our
 fixed-base case) reached 2.86M ops/s on a GTX 1080
@@ -75,7 +75,7 @@ cmake --build build -j
 
 # tests + benchmarks
 cmake --build build --target ygg_genkeys_tests ygg_genkeys_bench
-./build/ygg_genkeys_tests   # 62 tests / 14 suites (60 in a CUDA build)
+./build/ygg_genkeys_tests   # 64 tests / 14 suites (62 in a CUDA build)
 ./build/ygg_genkeys_bench 2  # micro benchmarks
 
 # coverage (gcovr)
@@ -259,7 +259,7 @@ makes runs reproducible and lets the tests cross-check CPU and GPU logic.
   search vectors (a CUDA build replaces these three tests with
   `Cuda.RealDeviceSearch`, which runs a short live search on the visible
   device and re-verifies every hit with the host-side address computation
-  — hence 62 tests in a CPU build, 60 with CUDA);
+  — hence 64 tests in a CPU build, 62 with CUDA);
 * **device self-test**: on `--gpu` the engine first computes three RFC 8032
   vectors *on the device* and refuses to start on any mismatch;
 * coverage is measured with gcovr (crypto core 97–100%).
@@ -270,29 +270,35 @@ Measured on a 24-thread x86_64 desktop CPU with an RTX 3060 (gcc 15.2,
 Meson release / `-O3`; the gpu line comes from a CUDA build):
 
 ```
-sha512(32B)      :   4.3 M hashes/s  (1 thread)
+sha512(32B)      :   4.2 M hashes/s  (1 thread)
 ed25519 keygen   :  0.02 M keys/s    (1 thread)
-cpu engine       :  0.28 M keys/s   (24 threads)
-gpu engine       :      6 M keys/s   (RTX 3060, 28 SMs)
+ed25519 keygen(b) : 0.04 M keys/s    (1 thread, batched)
+cpu engine       :  0.47 M keys/s   (24 threads)
+gpu engine       :     10 M keys/s   (RTX 3060, 28 SMs)
 ```
 
-A single keygen (≈45 µs) is >99% fixed-base scalar multiplication — the
+A single keygen is dominated by the fixed-base scalar multiplication — the
 SHA-512 share is negligible, so tuning the hash alone would not move the
-number. 24 threads do not give 24× one thread here: on an SMT desktop the
-pool spans both siblings of each core and the ALU-bound arithmetic reaches
-≈0.5× per-thread efficiency (0.28M/s measured vs ≈0.53M/s ideal). The CPU
-core is intentionally simple and portable (26/25-bit limbs, plain
-square-and-multiply inversion) — see the Roadmap for the planned performance
-work. The same code built with `-march=native` usually gains a few tens of
-percent:
+number. Field inversion, the second-largest block, is optimised in bulk:
+`fe_invert` walks the standard 254-squaring/11-multiplication addition
+chain, and both engines generate keys in batches of 16 with a single
+Montgomery batch inversion per batch (the `ed25519 keygen(b)` bench line).
+24 threads do not give 24× one thread here: on an SMT desktop the pool spans
+both siblings of each core and the ALU-bound arithmetic reaches ≈0.5×
+per-thread efficiency (0.47M/s measured vs ≈0.89M/s ideal). The CPU core
+stays simple and portable (26/25-bit limbs) — see the Roadmap for the
+remaining performance work. The same code
+built with `-march=native` usually gains a few tens of percent:
 
 ```bash
 meson setup build-native -Dbuildtype=release -Dcpp_args="-march=native"
 ```
 
 On the GPU the same keygen runs inside the persistent kernel, one lane per
-thread; in a live search (`-v`) the same first-generation RTX 3060 sustains
-≈7.1 Mkeys/s (the 2-second bench sample above reads ≈6 Mkeys/s).
+thread; the short bench sample above (≈10 Mkeys/s) includes the launch and
+warm-up, while a live search (`-v`) on the same first-generation RTX 3060
+sustains ≈12.1 Mkeys/s — ×1.7 over the ≈7.1 Mkeys/s before the
+batched-inversion rework.
 
 ## Security notes
 
@@ -356,7 +362,6 @@ C++23 and as CUDA device code — see `src/core/portable.hpp`.
 
 ## Roadmap
 
-* invert via the standard addition chain and batched inversion (≈3× keygen);
 * sqrt-based x-recovery in `ge_encode` (ref10-style);
 * radix-8/16 comb windows and shared-memory table slices;
 * `OpenCL` backend next to CUDA (the `IEngine` split keeps this contained).

@@ -57,32 +57,45 @@ uint64_t CpuEngine::Attempts() const
 void CpuEngine::WorkerLoop(uint32_t lane, const std::stop_token& stoken)
 {
     const SeedSequence& seeds = params_.seeds;
+    // Keygen in batches: one Montgomery batch inversion per kKeygenBatch
+    // keys instead of a standalone fe_invert per key.
+    constexpr int kBatch = crypto::kKeygenBatch;
+    std::array<std::array<uint8_t, 32>, kBatch> seed_bytes{};
+    std::array<std::array<uint8_t, 32>, kBatch> pub_bytes{};
     uint32_t attempt = 0;
     while (not stoken.stop_requested()) {
-        const Seed seed = seeds.Make(lane, attempt);
-        PublicKey pub{};
-        crypto::ed25519_pub(pub.bytes, seed.bytes, tables_);
-        const uint32_t z = crypto::leading_zero_bits(pub.bytes);
-        attempts_.fetch_add(1, std::memory_order_relaxed);
+        for (int j = 0; j < kBatch; ++j) {
+            seed_bytes[j] = seeds.Make(lane, attempt + (uint32_t)j).bytes;
+        }
+        crypto::ed25519_pub_batch(pub_bytes.data(), seed_bytes.data(),
+                                  kBatch, tables_);
+        attempts_.fetch_add(kBatch, std::memory_order_relaxed);
 
-        IPv6Address addr{};
-        uint32_t blocks = 0;
-        if (params_.ipv6_nice) {
-            crypto::addr_for_key(pub.bytes, addr.bytes);
-            blocks = crypto::address_zero_blocks(addr.bytes);
-        }
-        if (IsHit(z, *params_.threshold, params_.ipv6_nice, blocks)) {
-            Candidate c{};
-            c.seed = seed;
-            c.public_key = pub;
-            c.addr = addr;
-            c.zero_bits = z;
+        // The threshold is still read per key (the runner may raise it
+        // after every hit), so the batch changes nothing about which
+        // candidates are reported.
+        for (int j = 0; j < kBatch; ++j) {
+            const uint32_t z = crypto::leading_zero_bits(pub_bytes[j]);
+
+            IPv6Address addr{};
+            uint32_t blocks = 0;
             if (params_.ipv6_nice) {
-                c.ipv6_zero_blocks = blocks;
+                crypto::addr_for_key(pub_bytes[j], addr.bytes);
+                blocks = crypto::address_zero_blocks(addr.bytes);
             }
-            out_->push_back(c);
+            if (IsHit(z, *params_.threshold, params_.ipv6_nice, blocks)) {
+                Candidate c{};
+                c.seed.bytes = seed_bytes[j];
+                c.public_key.bytes = pub_bytes[j];
+                c.addr = addr;
+                c.zero_bits = z;
+                if (params_.ipv6_nice) {
+                    c.ipv6_zero_blocks = blocks;
+                }
+                out_->push_back(c);
+            }
         }
-        ++attempt;  // wraps at 2^32; see docs/security notes
+        attempt += kBatch;  // wraps at 2^32; see docs/security notes
     }
 }
 

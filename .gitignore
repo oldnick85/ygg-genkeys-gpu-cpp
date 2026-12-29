@@ -21,3 +21,12 @@ __pycache__/
 *.gcda
 *.gcno
 *.gcov
+
+# Locally delivered patch/archive files (development workflow, never tracked)
+/*.patch
+/*.diff
+/*.zip
+
+# patch(1) leftovers from manual patch application
+*.orig
+*.rej

@@ -167,3 +167,25 @@ TEST(Fe25519, FeFermatLittleTheorem)
         for (int i = 1; i < 32; ++i) EXPECT_TRUE(one[i] == 0);
     }
 }
+
+TEST(Fe25519, FeInvertBatchMatchesSingle)
+{
+    // Montgomery batch inversion must agree with per-element fe_invert,
+    // including the edge sizes n = 1 and 2 and the full batch of 16
+    // (the size the engines use).
+    constexpr std::array<int, 3> kSizes{1, 2, 16};
+    for (const int n : kSizes) {
+        std::array<Fe25519, 16> zs{}, pre{}, ref{};
+        for (int i = 0; i < n; ++i) {
+            std::array<uint8_t, 32> b{};
+            random_below_2p255(b);
+            b[0] |= 0x01u;  // keep the element nonzero
+            zs[i] = fe_from_bytes(b);
+            ref[i] = fe_invert(zs[i]);
+        }
+        fe_invert_batch(zs.data(), pre.data(), n);
+        for (int i = 0; i < n; ++i) {
+            EXPECT_TRUE(same(zs[i], o_from_fe(ref[i])));
+        }
+    }
+}

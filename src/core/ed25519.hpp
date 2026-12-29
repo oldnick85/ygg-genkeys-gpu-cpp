@@ -38,4 +38,40 @@ YGG_HD inline void ed25519_pub(std::array<uint8_t, 32>& out,
     ge_encode(out, A);
 }
 
+/// Batch capacity of ed25519_pub_batch: 16 amortises the single field
+/// inversion of a batch over 16 keys (~20 field operations per key instead
+/// of ~265 for a standalone inversion) while keeping the per-lane scratch
+/// (points + inversion buffers) around 4 KB.
+inline constexpr int kKeygenBatch = 16;
+
+/// Batched variant of ed25519_pub: the same per-key outputs, but the Z
+/// inversions of all n points are folded into one Montgomery batch
+/// inversion (fe_invert_batch). `pubs` and `seeds` are caller-owned arrays
+/// of at least n elements; n must be within [1, kKeygenBatch]. Partial
+/// batches (n < kKeygenBatch) are allowed -- the engines use them to
+/// finish a bounded tail.
+YGG_HD inline void ed25519_pub_batch(std::array<uint8_t, 32>* pubs,
+                                     const std::array<uint8_t, 32>* seeds,
+                                     int n, const CombTables& tab)
+{
+    std::array<Ge25519, kKeygenBatch> pts{};
+    std::array<Fe25519, kKeygenBatch> zs{};
+    std::array<Fe25519, kKeygenBatch> pre{};
+    for (int j = 0; j < n; ++j) {
+        std::array<uint8_t, 64> h{};
+        sha512(seeds[j].data(), 32, h);
+        std::array<uint8_t, 36> s36{};
+        for (int i = 0; i < 32; ++i) {
+            s36[i] = h[i];
+        }
+        clamp_scalar(s36);
+        pts[j] = ge_scalarmult_base(s36, tab);
+        zs[j] = pts[j].Z;
+    }
+    fe_invert_batch(zs.data(), pre.data(), n);
+    for (int j = 0; j < n; ++j) {
+        ge_encode_zinv(pubs[j], pts[j], zs[j]);
+    }
+}
+
 }  // namespace ygg_genkeys::crypto
