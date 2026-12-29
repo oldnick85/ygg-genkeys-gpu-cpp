@@ -54,19 +54,29 @@ YGG_HD inline bool bytes_equal(const uint8_t* a, const uint8_t* b, int n)
 /// Persistent search kernel: each thread owns one lane and loops attempts
 /// until the host sets state->stop. Hits are written to the ring.
 ///
-/// Each iteration generates crypto::kKeygenBatch keys and pays one
-/// Montgomery batch inversion for the whole batch (the per-lane point
-/// scratch lives in local memory; halve crypto::kKeygenBatch in
-/// ed25519.hpp if a GPU ever shows local-memory pressure).
+/// The keygen of one lane-batch (crypto::kKeygenBatch keys) runs in three
+/// phases:
+///   A. seed -> clamped scalar (SHA-512 + clamp);
+///   B. the fixed-base scalar multiplication as a radix-8 comb: the block
+///      cooperatively stages each 256-entry window row (30 KiB, one GePrecomp
+///      per digit value) in shared memory, and every thread mixes its
+///      per-key digits out of shared memory (7 fe_mul per digit via
+///      ge_madd) -- the table traffic per block is 32 rows per batch instead
+///      of one global-memory read per (key, window);
+///   C. one Montgomery batch inversion per lane-batch plus the encoding.
+/// The per-lane point scratch (the pts array) lives in local memory; halve
+/// crypto::kKeygenBatch in ed25519.hpp if a GPU ever shows local-memory
+/// pressure.
 YGG_KERNEL void search_kernel(const crypto::CombTables* tables,
                               const uint8_t* base24, DeviceState* state)
 {
-    const uint32_t lane =
-        blockIdx.x * blockDim.x + threadIdx.x;
+    const uint32_t lane = blockIdx.x * blockDim.x + threadIdx.x;
+    const uint32_t tid = threadIdx.x;
     uint32_t threshold = state->threshold;
     uint32_t attempt = 0;
     uint32_t pending = 0;  // attempts since the last counter flush
     constexpr int kBatch = crypto::kKeygenBatch;
+    __shared__ std::array<crypto::GePrecomp, 256> row;  // staged comb window
     std::array<std::array<uint8_t, 32>, kBatch> seeds{};
     std::array<std::array<uint8_t, 32>, kBatch> pubs{};
 #if defined(YGG_CUDA_HOST_SIM)
@@ -85,8 +95,47 @@ YGG_KERNEL void search_kernel(const crypto::CombTables* tables,
         for (int j = 0; j < (int)n; ++j) {
             make_seed(seeds[j], base24, lane, attempt + (uint32_t)j);
         }
-        crypto::ed25519_pub_batch(pubs.data(), seeds.data(), (int)n, *tables);
+        // Phase A: seeds -> clamped scalars. The comb digit of window k is
+        // literally byte k of the clamped scalar (32 windows x 8 bits).
+        std::array<std::array<uint8_t, 36>, kBatch> s36{};
         for (int j = 0; j < (int)n; ++j) {
+            std::array<uint8_t, 64> h{};
+            crypto::sha512(seeds[j].data(), 32, h);
+            for (int i = 0; i < 32; ++i) {
+                s36[j][i] = h[i];
+            }
+            crypto::clamp_scalar(s36[j]);
+        }
+        // Phase B: radix-8 comb over the block-staged window rows. The
+        // staging loop plus the __syncthreads() pair keep the whole block on
+        // the same window k; digits and accumulators are per-lane state.
+        std::array<crypto::Ge25519, kBatch> pts{};
+        for (int j = 0; j < (int)n; ++j) {
+            pts[j] = crypto::ge_identity();
+        }
+        for (int k = 0; k < 32; ++k) {
+            for (uint32_t v = tid; v < 256u; v += blockDim.x) {
+                row[v] = tables->w[k][v];
+            }
+            __syncthreads();
+            for (int j = 0; j < (int)n; ++j) {
+                const uint8_t d = s36[j][k];
+                if (d != 0) {
+                    pts[j] = crypto::ge_madd(pts[j], row[d]);
+                }
+            }
+            __syncthreads();
+        }
+        // Phase C: one Montgomery batch inversion per lane-batch, then the
+        // encoding and the hit policy exactly as before.
+        std::array<crypto::Fe25519, kBatch> zs{};
+        std::array<crypto::Fe25519, kBatch> pre{};
+        for (int j = 0; j < (int)n; ++j) {
+            zs[j] = pts[j].Z;
+        }
+        crypto::fe_invert_batch(zs.data(), pre.data(), (int)n);
+        for (int j = 0; j < (int)n; ++j) {
+            crypto::ge_encode_zinv(pubs[j], pts[j], zs[j]);
             const uint32_t z = crypto::leading_zero_bits(pubs[j]);
             if (z >= threshold) {
                 // Reserve the slot, then publish via the generation sequence:
@@ -201,5 +250,22 @@ extern "C" cudaError_t ygg_launch_selftest(cudaStream_t stream,
     ygg_genkeys::cuda::selftest_kernel<<<dim3(blocks), dim3(threads), 0, stream>>>(
         t, s, p, n, m);
     return cudaGetLastError();
+#endif
+}
+
+extern "C" cudaError_t ygg_search_max_blocks(unsigned threads, unsigned* out)
+{
+#if defined(YGG_CUDA_HOST_SIM)
+    (void)threads;
+    *out = 1u;  // the simulated block is one thread
+    return cudaSuccess;
+#else
+    // The search kernel stages a 30 KiB comb window row in static shared
+    // memory, so the resident-block count per SM is shared-memory bound
+    // (2-3 on consumer parts) and must come from the occupancy calculator
+    // rather than a hard-coded wave size.
+    return cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+        (int*)out, (const void*)&ygg_genkeys::cuda::search_kernel,
+        (int)threads, 0);
 #endif
 }

@@ -117,47 +117,102 @@ YGG_HD inline bool ge_on_curve(const Ge25519& p)
 
 // ------------------------------------------------------------- fixed-base comb
 
-/// 64 windows x 16 rows: w[k][v] = v * 2^(4k) * B.
-/// Scalar bytes must cover bits [0, 255]; callers pass a 36-byte buffer so
-/// that the nibble load for k == 63 never reads past the end.
+/// One precomputed affine comb entry in ref10 `ge_precomp` form: the point
+/// (x, y) stored as (y+x, y-x, 2*d*x*y). The mixed addition ge_madd below
+/// costs 7 fe_mul, and the entry needs 3 field elements instead of the 4 of
+/// an extended point -- one whole 256-entry window row is 30 KiB, which is
+/// what the CUDA kernel stages in shared memory.
+struct GePrecomp
+{
+    Fe25519 yplusx;   ///< y + x
+    Fe25519 yminusx;  ///< y - x
+    Fe25519 xy2d;     ///< 2*d*x*y
+};
+
+/// 32 windows x 256 rows: w[k][v] = v * 2^(8k) * B, stored as GePrecomp
+/// (32*256 entries of 3 field elements = 983040 bytes, ~0.94 MiB).
+///
+/// Window k of a scalar covers bits [8k, 8k+8) -- byte k of the
+/// little-endian scalar -- so the per-window digit lookup needs no bit
+/// slicing at all.
 struct CombTables
 {
-    std::array<std::array<Ge25519, 16>, 64> w{};
+    std::array<std::array<GePrecomp, 256>, 32> w{};
 };
+
+static_assert(sizeof(GePrecomp) == 3 * sizeof(Fe25519), "no padding expected");
+
+/// Fold a projective point into precomp form; `zi` is 1/Z of the point.
+YGG_HD inline GePrecomp ge_to_precomp(const Ge25519& p, const Fe25519& zi)
+{
+    const Fe25519 x = fe_mul(p.X, zi);
+    const Fe25519 y = fe_mul(p.Y, zi);
+    GePrecomp r{};
+    r.yplusx = fe_add(y, x);
+    r.yminusx = fe_sub(y, x);
+    r.xy2d = fe_mul(fe_mul(x, y), fe_d2());
+    return r;
+}
 
 YGG_HD inline void build_comb_tables(CombTables& tab)
 {
-    Ge25519 p = ge_base();
-    const Ge25519 id = ge_identity();
-    for (int k = 0; k < 64; ++k) {
-        tab.w[k][0] = id;
-        tab.w[k][1] = p;
-        for (int v = 2; v < 16; ++v) {
-            tab.w[k][v] = ge_add(tab.w[k][v - 1], p);
+    Ge25519 p = ge_base();  // p = 2^(8k) * B while filling window k
+    std::array<Ge25519, 256> pts{};
+    std::array<Fe25519, 256> zs{};
+    std::array<Fe25519, 256> pre{};
+    for (int k = 0; k < 32; ++k) {
+        pts[0] = ge_identity();
+        pts[1] = p;
+        for (int v = 2; v < 256; ++v) {
+            pts[v] = ge_add(pts[v - 1], p);
         }
-        for (int i = 0; i < 4; ++i) {
-            p = ge_double(p);  // p = 16*p  (advances one window)
+        // one Montgomery batch inversion normalises the whole window
+        for (int v = 0; v < 256; ++v) {
+            zs[v] = pts[v].Z;
+        }
+        fe_invert_batch(zs.data(), pre.data(), 256);
+        for (int v = 0; v < 256; ++v) {
+            tab.w[k][v] = ge_to_precomp(pts[v], zs[v]);
+        }
+        for (int i = 0; i < 8; ++i) {
+            p = ge_double(p);  // p = 256*p  (advances one window)
         }
     }
 }
 
-/// Load a little-endian u32.
-YGG_HD inline uint32_t load_le32(const uint8_t* p)
+/// r = p + q where q is a precomputed affine entry: 7 fe_mul. This is the
+/// strongly-unified formula of ge_add with the affine substitutions of q
+/// (Z_q = 1, T_q = x*y, the d2 factor) folded into the stored entry, so it
+/// stays valid for p == q, p == -q and the identity.
+YGG_HD inline Ge25519 ge_madd(const Ge25519& p, const GePrecomp& q)
 {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
-           ((uint32_t)p[3] << 24);
+    const Fe25519 a = fe_mul(fe_sub(p.Y, p.X), q.yminusx);
+    const Fe25519 b = fe_mul(fe_add(p.Y, p.X), q.yplusx);
+    const Fe25519 c = fe_mul(p.T, q.xy2d);
+    const Fe25519 d = fe_add(p.Z, p.Z);  // 2*Z1*Z2 with Z2 = 1
+    const Fe25519 e = fe_sub(b, a);
+    const Fe25519 f = fe_sub(d, c);
+    const Fe25519 g = fe_add(d, c);
+    const Fe25519 h = fe_add(b, a);
+    Ge25519 r{};
+    r.X = fe_mul(e, f);
+    r.Y = fe_mul(g, h);
+    r.T = fe_mul(e, h);
+    r.Z = fe_mul(f, g);
+    return r;
 }
 
-/// s36: 36 bytes (clamped scalar, zero-padded). Returns s*B.
+/// s36: 36-byte clamped scalar (the extra 4 bytes are zero padding kept for
+/// call-site compatibility; only bytes 0..31 are read). Returns s*B as 32
+/// radix-8 comb steps, 7 fe_mul each.
 YGG_HD inline Ge25519 ge_scalarmult_base(const std::array<uint8_t, 36>& s36,
                                          const CombTables& tab)
 {
     Ge25519 r = ge_identity();
-    for (int k = 0; k < 64; ++k) {
-        const uint32_t v =
-            (load_le32(s36.data() + (k >> 1)) >> (4 * (k & 1))) & 0xfu;
+    for (int k = 0; k < 32; ++k) {
+        const uint8_t v = s36[k];  // window k covers scalar bits [8k, 8k+8)
         if (v != 0) {
-            r = ge_add(r, tab.w[k][v]);
+            r = ge_madd(r, tab.w[k][v]);
         }
     }
     return r;

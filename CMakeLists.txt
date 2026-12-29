@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(ygg-genkeys-gpu-cpp
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Yggdrasil high-address key miner: CPU + CUDA backends"
     LANGUAGES CXX)
 

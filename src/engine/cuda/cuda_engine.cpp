@@ -29,6 +29,7 @@ cudaError_t ygg_launch_selftest(cudaStream_t stream, unsigned blocks,
                                  unsigned threads, const void* tables,
                                  const void* seeds, const void* pubs, int n,
                                  void* mismatches);
+cudaError_t ygg_search_max_blocks(unsigned threads, unsigned* out);
 }
 
 namespace ygg_genkeys
@@ -231,12 +232,21 @@ void CudaEngine::Start(const EngineParams& params,
     const std::array<uint8_t, 24> base24 = params.seeds.base;
     cudaMemcpy(impl_->d_base24, base24.data(), 24, cudaMemcpyHostToDevice);
 
-    // grid size: autodetect (SM count x 16 blocks of 256 threads) or --blocks
+    // grid size: the kernel stages a 30 KiB comb window row in shared
+    // memory, so the resident blocks per SM are shared-memory bound (2-3 on
+    // consumer parts); ask the occupancy calculator for the wave size
+    // instead of guessing. --blocks still overrides everything.
     cudaDeviceProp prop{};
     cudaGetDeviceProperties(&prop, 0);
-    unsigned blocks = params.gpu_blocks != 0
-                         ? params.gpu_blocks
-                         : (unsigned)prop.multiProcessorCount * 16u;
+    unsigned blocks = params.gpu_blocks;
+    if (blocks == 0) {
+        unsigned per_sm = 0;
+        if (ygg_search_max_blocks(256u, &per_sm) != cudaSuccess or
+            per_sm == 0) {
+            per_sm = 1u;
+        }
+        blocks = (unsigned)prop.multiProcessorCount * per_sm;
+    }
     blocks = (blocks == 0) ? 128u : blocks;
     const unsigned threads = 256u;
 

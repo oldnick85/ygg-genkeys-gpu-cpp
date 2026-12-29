@@ -109,22 +109,41 @@ TEST(Ge25519, CombTableRowsAreConsistent)
 {
     CombTables tab;
     build_comb_tables(tab);
-    // row 0 is identity; row 1 doubles progressively: w[k][2] == w[k][1]+w[k][1]
-    for (int k = 0; k < 64; k += 7) {
-        Ge25519 row0 = tab.w[k][0];
-        EXPECT_TRUE(ge_on_curve(row0));
-        const Ge25519 dbl = ge_add(tab.w[k][1], tab.w[k][1]);
-        // affine equality: X1*Z2 == X2*Z1
-        EXPECT_TRUE(feq(fe_mul(dbl.X, tab.w[k][2].Z), fe_mul(tab.w[k][2].X, dbl.Z)));
-        EXPECT_TRUE(feq(fe_mul(dbl.Y, tab.w[k][2].Z), fe_mul(tab.w[k][2].Y, dbl.Z)));
-        // window advance: w[k+1][1] == 16 * w[k][1]
-        if (k + 1 < 64) {
-            Ge25519 m = tab.w[k][1];
-            for (int i = 0; i < 4; ++i) m = ge_add(m, m);
-            EXPECT_TRUE(feq(fe_mul(m.X, tab.w[k + 1][1].Z),
-                     fe_mul(tab.w[k + 1][1].X, m.Z)));
-            EXPECT_TRUE(feq(fe_mul(m.Y, tab.w[k + 1][1].Z),
-                     fe_mul(tab.w[k + 1][1].Y, m.Z)));
+    // Convert an entry back to extended coordinates: identity + entry
+    // (ge_madd against the identity accumulator reproduces the affine
+    // point in projective form).
+    const auto entry = [](const GePrecomp& q) {
+        return ge_madd(ge_identity(), q);
+    };
+    for (int k = 0; k < 32; k += 7) {
+        // row 0 is the identity: (y+x, y-x, 2dxy) == (1, 1, 0)
+        EXPECT_TRUE(feq(tab.w[k][0].yplusx, fe_one()));
+        EXPECT_TRUE(feq(tab.w[k][0].yminusx, fe_one()));
+        EXPECT_TRUE(feq(tab.w[k][0].xy2d, fe_zero()));
+        EXPECT_TRUE(ge_on_curve(entry(tab.w[k][0])));
+        // row progression: w[k][2] == w[k][1] + w[k][1] in affine coords
+        const Ge25519 e1 = entry(tab.w[k][1]);
+        const Ge25519 e2 = entry(tab.w[k][2]);
+        const Ge25519 dbl = ge_add(e1, e1);
+        EXPECT_TRUE(feq(fe_mul(dbl.X, e2.Z), fe_mul(e2.X, dbl.Z)));
+        EXPECT_TRUE(feq(fe_mul(dbl.Y, e2.Z), fe_mul(e2.Y, dbl.Z)));
+        // window advance: w[k+1][1] == 256 * w[k][1]
+        if (k + 1 < 32) {
+            Ge25519 m = e1;
+            for (int i = 0; i < 8; ++i) m = ge_add(m, m);
+            const Ge25519 e1next = entry(tab.w[k + 1][1]);
+            EXPECT_TRUE(feq(fe_mul(m.X, e1next.Z), fe_mul(e1next.X, m.Z)));
+            EXPECT_TRUE(feq(fe_mul(m.Y, e1next.Z), fe_mul(e1next.Y, m.Z)));
+        }
+        // ge_madd == ge_add when chained onto a running accumulator: the
+        // first three entries of window k
+        Ge25519 acc = ge_identity();
+        Ge25519 ref = ge_identity();
+        for (int v = 1; v <= 3; ++v) {
+            acc = ge_madd(acc, tab.w[k][v]);
+            ref = ge_add(ref, entry(tab.w[k][v]));
+            EXPECT_TRUE(feq(fe_mul(acc.X, ref.Z), fe_mul(ref.X, acc.Z)));
+            EXPECT_TRUE(feq(fe_mul(acc.Y, ref.Z), fe_mul(ref.Y, acc.Z)));
         }
     }
 }

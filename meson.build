@@ -1,6 +1,6 @@
 # ygg-genkeys-gpu-cpp -- meson build (the alternative to CMake).
 project('ygg-genkeys-gpu-cpp', 'cpp',
-  version: '0.1.0',
+  version: '0.2.0',
   license: 'MIT',
   default_options: [
     'cpp_std=c++23',

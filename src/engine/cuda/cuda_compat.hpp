@@ -65,6 +65,14 @@ inline void ygg_atomic_add64(uint64_t* address, uint64_t value)
 #define __threadfence() ((void)0)
 #define __restrict__
 
+// The search kernel stages a comb window row in shared memory. Under the
+// host simulation these CUDA storage-class / barrier keywords degrade to
+// plain function-local storage and a no-op barrier: the simulated block is
+// a single thread (blockIdx == threadIdx == 0, blockDim == 1), so the
+// cooperative staging loop just runs 256 iterations on that one thread.
+#define __shared__
+#define __syncthreads() ((void)0)
+
 inline cudaError_t cudaGetLastError()
 {
     return cudaSuccess;

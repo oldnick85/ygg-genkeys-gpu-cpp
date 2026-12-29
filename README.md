@@ -39,11 +39,11 @@ One attempt is: draw a 32-byte seed → ed25519 public key
 multiplication) → count leading zeros. The probability of `z` zero bits is
 `2^-z`, so:
 
-| target z | attempts | 24-thread CPU (0.47M/s measured) | GPU ~3M keys/s | GPU ~12M keys/s |
+| target z | attempts | 24-thread CPU (1.08M/s measured) | GPU ~3M keys/s | GPU ~26M keys/s |
 |---------|------------|------------------------------|----------------|-----------------|
-| 30      | 1.1·10⁹    | ~38 min                      | ~6 min         | ~1.5 min        |
-| 40      | 1.1·10¹²   | ~27 days                     | ~4.2 days      | ~25 h           |
-| 50      | 1.1·10¹⁵   | ~76 years                    | ~12 years      | ~3.0 years      |
+| 30      | 1.1·10⁹    | ~17 min                      | ~6 min         | ~40 s           |
+| 40      | 1.1·10¹²   | ~12 days                     | ~4.2 days      | ~12 h           |
+| 50      | 1.1·10¹⁵   | ~33 years                    | ~12 years      | ~1.4 years      |
 
 Reference points from public material: X25519 (variable base — harder than our
 fixed-base case) reached 2.86M ops/s on a GTX 1080
@@ -270,11 +270,11 @@ Measured on a 24-thread x86_64 desktop CPU with an RTX 3060 (gcc 15.2,
 Meson release / `-O3`; the gpu line comes from a CUDA build):
 
 ```
-sha512(32B)      :   4.2 M hashes/s  (1 thread)
-ed25519 keygen   :  0.02 M keys/s    (1 thread)
-ed25519 keygen(b) : 0.04 M keys/s    (1 thread, batched)
-cpu engine       :  0.47 M keys/s   (24 threads)
-gpu engine       :     10 M keys/s   (RTX 3060, 28 SMs)
+sha512(32B)      :   4.3 M hashes/s  (1 thread)
+ed25519 keygen   :  0.05 M keys/s    (1 thread)
+ed25519 keygen(b) : 0.08 M keys/s    (1 thread, batched)
+cpu engine       :  1.08 M keys/s   (24 threads)
+gpu engine       :     25 M keys/s   (RTX 3060, 28 SMs)
 ```
 
 A single keygen is dominated by the fixed-base scalar multiplication — the
@@ -283,9 +283,17 @@ number. Field inversion, the second-largest block, is optimised in bulk:
 `fe_invert` walks the standard 254-squaring/11-multiplication addition
 chain, and both engines generate keys in batches of 16 with a single
 Montgomery batch inversion per batch (the `ed25519 keygen(b)` bench line).
+The scalar multiplication itself is a radix-8 comb: 32 windows of 8 bits,
+each entry precomputed in the (y+x, y−x, 2dxy) form, so one mixed addition
+costs 7 field multiplications — down from 9 per 4-bit window over 64
+windows, i.e. 576 → 224 multiplications per key. On the GPU the search
+kernel stages each 256-entry window row (30 KiB) in shared memory for the
+whole block, and the resident-block count per SM comes from the occupancy
+calculator (shared-memory bound). The numbers in this section are from the
+current comb build; a live `-v` GPU run gives the steady-state rate.
 24 threads do not give 24× one thread here: on an SMT desktop the pool spans
-both siblings of each core and the ALU-bound arithmetic reaches ≈0.5×
-per-thread efficiency (0.47M/s measured vs ≈0.89M/s ideal). The CPU core
+both siblings of each core and the ALU-bound arithmetic reaches ≈0.55×
+per-thread efficiency (1.08M/s measured vs ≈1.9M/s ideal). The CPU core
 stays simple and portable (26/25-bit limbs) — see the Roadmap for the
 remaining performance work. The same code
 built with `-march=native` usually gains a few tens of percent:
@@ -295,10 +303,11 @@ meson setup build-native -Dbuildtype=release -Dcpp_args="-march=native"
 ```
 
 On the GPU the same keygen runs inside the persistent kernel, one lane per
-thread; the short bench sample above (≈10 Mkeys/s) includes the launch and
+thread; the short bench sample above (≈25 Mkeys/s) includes the launch and
 warm-up, while a live search (`-v`) on the same first-generation RTX 3060
-sustains ≈12.1 Mkeys/s — ×1.7 over the ≈7.1 Mkeys/s before the
-batched-inversion rework.
+sustains ≈26 Mkeys/s — ×2.1 over the ≈12.1 Mkeys/s of the batch-inversion
+build and ×3.6 over the ≈7.1 Mkeys/s the optimisation campaign started
+from.
 
 ## Security notes
 
@@ -363,7 +372,6 @@ C++23 and as CUDA device code — see `src/core/portable.hpp`.
 ## Roadmap
 
 * sqrt-based x-recovery in `ge_encode` (ref10-style);
-* radix-8/16 comb windows and shared-memory table slices;
 * `OpenCL` backend next to CUDA (the `IEngine` split keeps this contained).
 
 ## Credits and licences
