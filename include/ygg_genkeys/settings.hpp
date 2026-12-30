@@ -10,9 +10,10 @@ namespace ygg_genkeys
 
 enum class EngineKind : std::uint8_t
 {
-    Auto,  // prefer CUDA, fall back to CPU
+    Auto,  // prefer CUDA, then OpenCL, fall back to CPU
     Cpu,
-    Gpu,
+    Gpu,    // the CUDA backend
+    Opencl,
 };
 
 struct Settings
@@ -25,9 +26,9 @@ struct Settings
     bool ipv6_nice = false;          ///< -n/--ipv6-nice
 
     // new GPU-era options
-    EngineKind engine = EngineKind::Auto;  ///< --cpu / --gpu / auto
+    EngineKind engine = EngineKind::Auto;  ///< --cpu / --gpu / --opencl / auto
     uint32_t min_zero_bits = 8;      ///< -m/--min-z: initial engine hit threshold
-    uint32_t gpu_blocks = 0;          ///< -B/--blocks: CUDA grid size (0 = auto)
+    uint32_t gpu_blocks = 0;          ///< -B/--blocks: GPU grid size, CUDA/OpenCL (0 = auto)
     bool print_subnet = false;       ///< --subnet: also print the /64 subnet
 
     /// Filled by ParseOptions on -h/--help or a parse error.

@@ -86,6 +86,13 @@ YGG_KERNEL void search_kernel(const crypto::CombTables* tables,
         uint32_t n = kBatch;
 #if defined(YGG_CUDA_HOST_SIM)
         if (attempt >= kSimMaxAttempts) {
+            // the bounded sim ends mid-batch: flush the pending tail so the
+            // reported attempts match the exact total this run made (the
+            // real device never exits here -- it flushes at the next
+            // boundary under the host's periodic snapshots)
+            if (pending > 0) {
+                ygg_atomic_add64(&state->attempts, pending);
+            }
             break;
         }
         if (kSimMaxAttempts - attempt < n) {
@@ -160,7 +167,12 @@ YGG_KERNEL void search_kernel(const crypto::CombTables* tables,
         // stays fresh; the shared-atomic traffic is ~1/256 of keygen. The
         // first real-GPU run used 4096 batches: at ~1e2 keys/s/thread no
         // thread ever reached a flush, so the host saw "0 keys/s" forever.
-        if (pending >= 256u) {
+        // The FIRST batch therefore flushes unconditionally (attempt == n
+        // only on the first pass, or after a rare 2^32 wrap): on a slow
+        // device a 256-per-lane batching shows "0 attempts" for seconds
+        // (the OpenCL twin measured that on PoCL CPU), so the counter is
+        // alive from the first round on every device.
+        if (pending >= 256u or attempt == n) {
             ygg_atomic_add64(&state->attempts, pending);
             pending = 0;
             threshold = state->threshold;   // pick up host updates

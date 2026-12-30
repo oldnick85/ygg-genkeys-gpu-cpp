@@ -6,16 +6,18 @@
 [![Release](https://github.com/oldnick85/ygg-genkeys-gpu-cpp/actions/workflows/release.yml/badge.svg)](https://github.com/oldnick85/ygg-genkeys-gpu-cpp/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-GPU-ускоренный майнер «высоких адресов» Yggdrasil: C++23, CUDA-бэкенд и
-чисто процессорный запасной путь. Проект — наследник
+GPU-ускоренный майнер «высоких адресов» Yggdrasil: C++23, бэкенды CUDA и
+OpenCL и чисто процессорный запасной путь. Проект — наследник
 [yggdrasil-cpp-genkeys](https://github.com/oldnick85/yggdrasil-cpp-genkeys):
 проверенная доменная логика, соглашения командной строки и золотые тест-векторы
 перенесены из него, а криптографическое ядро переписано как код, переносимый
-между хостом и GPU, — та же арифметика исполняется и на NVIDIA GPU, и на CPU.
+между хостом и GPU, — та же арифметика исполняется и на NVIDIA GPU, и на CPU;
+OpenCL-бэкенд поставляет тот же поиск как исходник OpenCL C, который
+драйвер-ICD компилирует в рантайме.
 
 CMake и Meson — полноправные системы сборки. Тестовый набор (googletest —
 внешняя зависимость, в репозитории ничего не вендорится) покрывает
-криптоядро, схему адресации, оба движка и командную строку; CI дополнительно
+криптоядро, схему адресации, все три движка и командную строку; CI дополнительно
 прогоняет набор под ASan+UBSan, линтит исходники clang-tidy и публикует
 Doxygen-справку по API.
 
@@ -49,13 +51,14 @@ address = 0x02 | z | остальные-биты(~pubkey)
 ([статья CNS'18](https://zhengfangyu.github.io/assets/papers/CNS2018-X25519.pdf));
 [ygglkan](https://github.com/averyanalex/ygglkan) (Rust + Vulkan) заявляет
 3.0 MH/s на RX 6800. Свои цифры с CUDA меряйте `ygg_genkeys_bench` на своём
-железе — CUDA-сборки также бенчмаркат GPU-движок (планируемые оптимизации —
-в Roadmap).
+железе — CUDA-сборки бенчмаркат GPU-движок, а OpenCL-сборки добавляют строку
+`opencl engine`.
 
 ## Сборка
 
 Требуется: компилятор C++23 (GCC 13+/Clang 17+), CMake ≥ 3.20 или Meson ≥ 1.2
-и, при желании GPU-бэкенд, — CUDA-тулкит. GCC 13 работает из коробки:
+и, при желании GPU-бэкендов, — CUDA-тулкит и/или ICD-заголовки OpenCL
+(`ocl-icd-opencl-dev` в Debian/Ubuntu). GCC 13 работает из коробки:
 вызовы `std::print`/`std::println` идут через маленький полифилл
 `src/util/print.hpp`, откатывающийся на `std::format`, если в libstdc++
 ещё нет `<print>` (GCC 14). Тестовая зависимость (GoogleTest)
@@ -74,7 +77,7 @@ cmake --build build -j
 
 # тесты + бенчмарки
 cmake --build build --target ygg_genkeys_tests ygg_genkeys_bench
-./build/ygg_genkeys_tests   # 68 теста / 14 наборов (66 в CUDA-сборке)
+./build/ygg_genkeys_tests   # 73 теста / 15 наборов (71 в CUDA-сборке, 74 в OpenCL-сборке)
 ./build/ygg_genkeys_bench 2  # микробенчмарки
 
 # покрытие (gcovr)
@@ -86,7 +89,8 @@ gcovr -r . --txt --gcov-ignore-parse-errors suspicious_hits.warn_once_per_file
 
 CUDA включается автоматически, если найден `nvcc`
 (`-DENABLE_CUDA=OFF` — отключить, `-DCMAKE_CUDA_ARCHITECTURES=native` —
-переопределить целевую архитектуру).
+переопределить целевую архитектуру). OpenCL-бэкенд опционален и по умолчанию
+выключен: добавьте `-DENABLE_OPENCL=ON` (нужен `ocl-icd-opencl-dev`).
 
 ### Meson
 
@@ -107,6 +111,13 @@ CUDA-бэкенд подхватывается автоматически, ес�
 nvcc компилирует `src/engine/cuda/kernels.cu` через `custom_target`, и объект
 линкуется в приложение вместе с libcudart — стандартный паттерн для Meson-
 проектов, которым нужен CUDA без родной поддержки языка.
+
+OpenCL-бэкенд опционален и по умолчанию выключен: добавьте
+`-Denable_opencl=true` (нужен `ocl-icd-opencl-dev`; pkg-config `OpenCL`
+ищется на этапе конфигурирования). Исходник ядра
+`src/engine/opencl/opencl_kernels.cl` встраивается в бинарник при сборке
+(`scripts/embed_cl.py` генерирует raw-string-заголовок) и компилируется
+драйвером OpenCL в рантайме — файлов данных рядом с бинарником нет.
 
 Meson дополнительно даёт три цели качества:
 
@@ -150,38 +161,83 @@ CMake-сборка даёт те же цели `docs` и `clang-tidy` плюс
 * В CUDA-сборках `ygg_genkeys_bench` также измеряет скорость устройства, а
   `--gpu` отказывается стартовать при провале самотеста устройства.
 
-### Нет CUDA? Ожидаемая диагностика
+### OpenCL: заметки по сборке
+
+* Бэкенду на этапе сборки нужны только ICD-лоадер с заголовками:
+  `sudo apt install ocl-icd-opencl-dev` (Debian/Ubuntu; `opencl-headers` +
+  `ocl-icd` в Fedora). Драйвер NVIDIA регистрирует свой ICD сам — `clinfo`
+  должен показать GPU до первого запуска.
+* Включение: `-Denable_opencl=true` (Meson) / `-DENABLE_OPENCL=ON` (CMake).
+  `--opencl` форсирует бэкенд; авто-режим предпочитает CUDA, затем OpenCL,
+  затем CPU. `-B/--blocks` переопределяет число рабочих групп (авто =
+  compute units × сколько 30 КиБ comb-групп входит в local-память — в
+  OpenCL нет occupancy-калькулятора).
+* Требования к устройству: OpenCL 1.2 и `cl_khr_int64_base_atomics` (все
+  десктопные драйверы NVIDIA/AMD/Intel, PoCL на 64-битных хостах). Драйвер
+  компилирует встроенный исходник ядра при старте движка; провал сборки
+  всплывает как ошибка движка вместе с логом драйвера. Ядро держится
+  языковых правил OpenCL C 1.2 — в частности 64-битные атомики
+  `cl_khr_int64_base_atomics` пишутся как `atom_add`-варианты (`atomic_*`
+  в 1.2 — только 32-битное ядро), и CI проверяет `.cl` фронтендом clang.
+* Диагностика: любой отказ движка печатает строку в stderr
+  (`ygg opencl: ...` — платформа/ICD не видны, отказ контекста, лог
+  `clBuildProgram` драйвера, провал самотеста устройства), поэтому лог
+  `meson test` и запуск голого тест-/бенч-бинаря несут причину, даже если
+  никто не спросил `Error()`. Отказ инициализации с ПУСТЫМ `Error()`
+  считается багом движка — тесты требуют, чтобы причина записывалась
+  всегда (на первом реальном GPU движок однажды молча прервал инициализацию:
+  вердикт самотеста читался с ещё не установленного флага `ok_`).
+* `YGG_OPENCL_ALLOW_CPU=1` расширяет фильтр устройства до ЛЮБОГО, включая
+  CPU-рантаймы (PoCL) — для смоука ядра без GPU и для CI-задания
+  `opencl-pocl`, которое гоняет весь бэкенд (реальный `clBuildProgram`,
+  самотест на устройстве, персистентный поиск, хит-ринг, `Stop`) на
+  CPU-устройстве PoCL. Продакшн-умолчание — только GPU. На CPU-устройствах
+  движок сам оставляет одну рабочую группу запаса от заявленных CU:
+  CPU-рантаймы обслуживают команды контрольной очереди тем же пулом нитей,
+  что и ядра (без запаса на PoCL 6.0 — дедлок), а у GPU-драйверов есть
+  выделенная аппаратура под очереди — там сетка полная.
+* `--opencl` отказывается стартовать при провале самотеста устройства (три
+  вектора RFC 8032, вычисленные на устройстве) — ровно как `--gpu`.
+* В OpenCL-сборках `ygg_genkeys_bench` добавляет строку `opencl engine`.
+  Алгоритм тот же, что в CUDA, но ядро JIT-компилируется и размер сетки —
+  оценка: ожидайте немного ниже CUDA и подбирайте `-B`.
+
+### Нет GPU? Ожидаемая диагностика
 
 Бинарник, собранный без CUDA-тулкита, переводит `--gpu` на CPU с
-предупреждением:
+предупреждением; то же с `--opencl` в сборке без поддержки OpenCL:
 
 ```
 warning: --gpu requested but this binary was built without CUDA support (nvcc was not available at configure time); using the CPU backend
+warning: --opencl requested but this binary was built without OpenCL support (ocl-icd-opencl-dev + -Denable_opencl=true at configure time); using the CPU backend
 ```
 
-CUDA-сборка без видимого устройства в авто-режиме печатает диагностику и
-работает на CPU (`--gpu` превращает отсутствие устройства в ошибку):
+Сборка с GPU-бэкендом без видимого устройства в авто-режиме печатает
+диагностику и работает на CPU (форсированный бэкенд превращает отсутствие
+устройства в ошибку):
 
 ```
-CUDA unavailable (no CUDA device visible to this process); falling back to CPU
+GPU backends unavailable (cuda: no CUDA device visible to this process; opencl: no OpenCL platform visible to this process (is an ICD installed?)); falling back to CPU
+error: OpenCL backend unavailable: no OpenCL platform visible to this process (is an ICD installed?)
 ```
 
 ## Использование
 
 ```
 Usage:
-  ygg-genkeys-gpu-cpp [-t <N>] [-T <SEC>] [-z <BITS>] [-m <BITS>] [-B <N>] [-v] [-n] [--subnet] [--cpu] [--gpu] [-h]
+  ygg-genkeys-gpu-cpp [-t <N>] [-T <SEC>] [-z <BITS>] [-m <BITS>] [-B <N>] [-v] [-n] [--subnet] [--cpu] [--gpu] [--opencl] [-h]
 
     -t, --threads <N>          worker threads (0 = all cores)
     -T, --timeout <SEC>        stop after SEC seconds (0 = unlimited)
     -z, --target-zeros <BITS>  stop once BITS leading zero bits are found
     -m, --min-z <BITS>         engine hit threshold: report keys with at least BITS zero bits
-    -B, --blocks <N>           CUDA grid size in blocks (0 = autodetect)
+    -B, --blocks <N>           GPU grid size in blocks, CUDA/OpenCL (0 = autodetect)
     -v, --verbose              verbose statistics
     -n, --ipv6-nice            search for zero groups in the IPv6 address instead
         --subnet               also print the /64 subnet
         --cpu                  force the CPU backend
         --gpu                  force the CUDA backend
+        --opencl               force the OpenCL backend
     -h, --help                 show this help message
 ```
 
@@ -210,6 +266,9 @@ Subnet: 312:b008:8352:a194::/64        (с --subnet)
 
 # явный размер CUDA-сетки (число SM x N блоков по 256 потоков)
 ./ygg-genkeys-gpu-cpp --gpu -B 4096 -m 12
+
+# OpenCL-бэкенд (AMD/Intel GPU или NVIDIA без nvcc при сборке)
+./ygg-genkeys-gpu-cpp --opencl -m 12
 ```
 
 ## Архитектура
@@ -229,6 +288,13 @@ src/engine/         абстракция IEngine:
                    cuda/        — kernels.cu (постоянное ядро поиска +
                                   самотест устройства) и cuda_engine.cpp
                                   (хостовая сторона CUDA Runtime API)
+                   opencl/      — opencl_kernels.cl (то же постоянное ядро
+                                  поиска как исходник OpenCL C 1.2:
+                                  встраивается при сборке, компилируется
+                                  драйвером в рантайме, симулируется на
+                                  хосте как C++ через opencl_host_sim.hpp)
+                                  и opencl_engine.cpp (хостовая сторона
+                                  OpenCL)
 src/app/            собственный CLI-парсер, цикл runner, main
 src/util/           потокобезопасная очередь, Go-форматирование интервалов,
                    полифилл print/println (в libstdc++ 13 нет <print>)
@@ -268,10 +334,20 @@ GPU.
   однопоточно, и его первые попадания обязаны совпасть с детерминированными
   золотыми векторами поиска (в CUDA-сборке эти три теста заменяются на
   `Cuda.RealDeviceSearch`: короткий живой поиск на видном устройстве, где
-  каждое попадание перепроверяется хостовой адресацией — отсюда 64 теста в
-  CPU-сборке и 62 с CUDA);
-* **самотест устройства**: на `--gpu` движок сначала вычисляет три вектора
-  RFC 8032 *на устройстве* и отказывается стартовать при любом несовпадении;
+  каждое попадание перепроверяется хостовой адресацией);
+* **симуляция OpenCL-ядра**: `opencl_kernels.cl` — тот же поиск на OpenCL C
+  1.2 — также компилируется как хостовый C++ (прелюдия
+  `opencl_host_sim.hpp`) прямо в юнит-тесты: каждый примитив .cl (арифметика
+  поля, цепочки инверсий, пакетная инверсия Монтгомери, SHA-512, keygen,
+  подсчёт нулей) фаззится побитово против oracle-проверенного хостового
+  ядра, а симуляция ядра обязана воспроизвести те же детерминированные
+  золотые первые попадания, что и симуляция CUDA; OpenCL-сборка добавляет
+  `Opencl.RealDeviceSearch` (короткий живой поиск, каждое попадание
+  перепроверяется хостовой адресацией) — отсюда 73 теста в CPU-сборке,
+  71 с CUDA, 74 с OpenCL;
+* **самотест устройства**: на `--gpu` и `--opencl` движок сначала вычисляет
+  три вектора RFC 8032 *на устройстве* и отказывается стартовать при любом
+  несовпадении;
 * покрытие меряется gcovr (криптоядро 97–100%).
 
 ## Бенчмарки
@@ -283,9 +359,15 @@ Meson release / `-O3`; строка gpu — из CUDA-сборки):
 sha512(32B)      :   4.3 M хэшей/с  (1 поток)
 ed25519 keygen   :  0.05 M ключей/с  (1 поток)
 ed25519 keygen(b) : 0.08 M ключей/с  (1 поток, пакетно)
+fe sqrt(u/v)     :  0.09 M оп/с     (1 поток)
 cpu engine       :  1.08 M ключей/с  (24 потока)
 gpu engine       :     25 M ключей/с  (RTX 3060, 28 SM)
 ```
+
+OpenCL-сборка на той же машине добавляет строку `opencl engine`:
+алгоритм и раскладка seed идентичны CUDA-бэкенду, но ядро JIT-компилируется
+драйвером, а размер сетки — оценка: ожидайте немного ниже CUDA и
+подбирайте `-B/--blocks`.
 
 Один keygen — это >99% скалярного умножения на фиксированной базе: доля
 SHA-512 ничтожна, и тюнинг одного хэша ничего не сдвинет. Инверсия поля —
@@ -309,7 +391,7 @@ occupancy-калькулятора (ограничено shared-памятью).
 логических ядра, и арифметика, упирающаяся в АЛУ, получает ≈0.55×
 эффективности на поток (измерено 1.08M/s против ≈1.9M/s в идеале).
 Процессорное ядро остаётся простым и переносимым (26/25-битные
-лимбы) — оставшиеся оптимизации — в Roadmap. С `-march=native` тот
+лимбы). С `-march=native` тот
 же код обычно выигрывает ещё десятки процентов:
 
 ```bash
@@ -380,10 +462,6 @@ cmake --build build --target docs       # та же цель в CMake-сборк
 Криптоядро в `src/core/` дополнительно держится в подмножестве C++17
 (без исключений, RTTI и аллокаций), чтобы те же заголовки компилировались и
 как хостовой C++23, и как код устройства CUDA — см. `src/core/portable.hpp`.
-
-## Roadmap
-
-* `OpenCL`-бэкенд рядом с CUDA (разрез `IEngine` держит это изолированным).
 
 ## Благодарности и лицензии
 

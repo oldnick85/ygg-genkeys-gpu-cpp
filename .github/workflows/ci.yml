@@ -67,6 +67,61 @@ jobs:
       - name: Smoke test (--help)
         run: ./build-cuda/ygg-genkeys-gpu-cpp --help
 
+  opencl-strict:
+    name: OpenCL C 1.2 strict syntax check (clang, no device needed)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+      # Type-check the kernel source with a real OpenCL C 1.2 frontend.
+      # The host-simulation tests compile the .cl as C++ (with the prelude's
+      # spec-shaped atomics overloads), but only this job speaks actual
+      # OpenCL C: it is what a driver's clBuildProgram sees. Guards the
+      # OpenCL-1.2 language rules that C++ happily ignores -- the
+      # atomic_add-on-ulong spelling (64-bit atomics are atom_* in 1.2)
+      # shipped once and failed only on the first real GPU.
+      - name: Type-check opencl_kernels.cl as OpenCL C 1.2
+        run: |
+          clang -cl-std=CL1.2 -Xclang -finclude-default-header \
+            -fsyntax-only src/engine/opencl/opencl_kernels.cl
+
+  opencl-pocl:
+    name: OpenCL backend on PoCL (real device run, CPU device)
+    runs-on: ubuntu-24.04
+    # The syntax-check job above catches OpenCL C language-level mistakes;
+    # THIS one runs the whole backend end to end on a real OpenCL runtime
+    # (PoCL, its CPU device): the driver's clBuildProgram, the device
+    # self-test, the persistent search kernel, the hit ring, Stop(). Both
+    # OpenCL bugs that ever shipped (the atom_* spelling and the self-test
+    # verdict read off the not-yet-true ok_) reproduce perfectly on PoCL
+    # and neither is visible to the host-simulation tests, so this job is
+    # the device-level regression net for the backend.
+    # YGG_OPENCL_ALLOW_CPU=1 makes the engine accept the PoCL CPU device
+    # (the filter stays GPU-only for production use). No PoCL thread-pool
+    # tuning is needed: the engine leaves one work-group of headroom on
+    # CPU devices so the control queue stays serviced (PoCL runs commands
+    # on the same pool as the kernels; GPU drivers use dedicated hardware).
+    env:
+      YGG_OPENCL_ALLOW_CPU: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools, the OpenCL ICD loader and PoCL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pip ocl-icd-opencl-dev pocl-opencl-icd libgtest-dev
+          pip install meson ninja
+      - name: Configure (OpenCL backend, CPU-only otherwise)
+        run: meson setup build-pocl -Dbuildtype=release -Denable_cuda=false -Denable_opencl=true
+      - name: Build
+        run: meson compile -C build-pocl
+      - name: Test (real clBuildProgram + device self-test + search)
+        run: meson test -C build-pocl --print-errorlogs
+      - name: Smoke test (1 second OpenCL search on the PoCL device)
+        run: ./build-pocl/ygg-genkeys-gpu-cpp --opencl -T 1 -m 8
+
   clang-tidy:
     name: clang-tidy
     runs-on: ubuntu-24.04

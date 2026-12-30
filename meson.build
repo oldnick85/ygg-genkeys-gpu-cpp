@@ -1,6 +1,6 @@
 # ygg-genkeys-gpu-cpp -- meson build (the alternative to CMake).
 project('ygg-genkeys-gpu-cpp', 'cpp',
-  version: '0.2.0',
+  version: '0.3.0',
   license: 'MIT',
   default_options: [
     'cpp_std=c++23',
@@ -99,14 +99,43 @@ if nvcc.found()
   endif
 endif
 
+# ---------------------------------------------------------------- OpenCL
+# Optional third backend (-Denable_opencl=true): the kernels are OpenCL C
+# source (opencl_kernels.cl) compiled by the DRIVER at runtime, so the build
+# only needs the ICD loader + headers (ocl-icd-opencl-dev on Debian/Ubuntu)
+# and embeds the source text via a small codegen step (scripts/embed_cl.py).
+opencl_enabled = false
+opencl_deps = []
+opencl_defines = []
+opencl_kernels_str = []
+if get_option('enable_opencl')
+  opencl_dep = dependency('OpenCL', required: false)
+  if not opencl_dep.found()
+    message('OpenCL not found (install ocl-icd-opencl-dev) -- building without the OpenCL backend (use -Denable_opencl=false to silence)')
+  else
+    opencl_enabled = true
+    opencl_defines += ['-DYGG_HAVE_OPENCL=1']
+    opencl_deps += [opencl_dep]
+    # opencl_kernels.cl -> opencl_kernels_str.h (a raw-string header with
+    # the verbatim kernel source; the driver compiles it at runtime).
+    python3 = find_program('python3', required: true)
+    opencl_kernels_str = custom_target('opencl_kernels_str',
+      input: 'src/engine/opencl/opencl_kernels.cl',
+      output: 'opencl_kernels_str.h',
+      command: [python3, files('scripts/embed_cl.py'), '@INPUT@', '@OUTPUT@'])
+  endif
+endif
+
 # ---------------------------------------------------------------- core
+# runner.cpp lives in this library: the YGG_HAVE_* defines must reach it here
+# (the exe/test/bench targets only add the engine objects themselves).
 ygg_core_lib = static_library('ygg_genkeys_core',
   'src/engine/cpu_engine.cpp',
   'src/app/options.cpp',
   'src/app/runner.cpp',
   version_h,
   include_directories: root_inc,
-  cpp_args: cuda_defines,
+  cpp_args: cuda_defines + opencl_defines,
   install: false)
 
 # ---------------------------------------------------------------- app
@@ -114,11 +143,14 @@ exe_srcs = ['src/app/main.cpp']
 if cuda_enabled
   exe_srcs += ['src/engine/cuda/cuda_engine.cpp', kernels_o]
 endif
+if opencl_enabled
+  exe_srcs += ['src/engine/opencl/opencl_engine.cpp', opencl_kernels_str]
+endif
 exe = executable('ygg-genkeys-gpu-cpp', exe_srcs,
   include_directories: [root_inc] + cuda_inc,
   link_with: ygg_core_lib,
-  dependencies: cuda_deps,
-  cpp_args: cuda_defines,
+  dependencies: cuda_deps + opencl_deps,
+  cpp_args: cuda_defines + opencl_defines,
   install: true)
 
 # ---------------------------------------------------------------- tests
@@ -153,15 +185,22 @@ if get_option('build_tests')
     'tests/test_format.cpp',
     'tests/test_runner.cpp',
     'tests/test_cuda.cpp',
+    'tests/test_opencl.cpp',
   ]
   if cuda_enabled
     test_srcs += ['src/engine/cuda/cuda_engine.cpp', kernels_o]
   endif
+  # test_opencl.cpp hosts the .cl host-simulation tests in EVERY build (no
+  # OpenCL runtime needed); the real-device test compiles only when the
+  # backend is enabled.
+  if opencl_enabled
+    test_srcs += ['src/engine/opencl/opencl_engine.cpp', opencl_kernels_str]
+  endif
   tests_exe = executable('ygg_genkeys_tests', test_srcs,
     include_directories: [root_inc, include_directories('tests')] + cuda_inc,
     link_with: ygg_core_lib,
-    cpp_args: cuda_defines,
-    dependencies: [gtest_dep, dependency('threads')] + cuda_deps)
+    cpp_args: cuda_defines + opencl_defines,
+    dependencies: [gtest_dep, dependency('threads')] + cuda_deps + opencl_deps)
   test('ygg_genkeys_tests', tests_exe, timeout: 300)
 endif
 
@@ -171,11 +210,14 @@ if get_option('build_bench') and not get_option('enable_coverage')
   if cuda_enabled
     bench_srcs += ['src/engine/cuda/cuda_engine.cpp', kernels_o]
   endif
+  if opencl_enabled
+    bench_srcs += ['src/engine/opencl/opencl_engine.cpp', opencl_kernels_str]
+  endif
   executable('ygg_genkeys_bench', bench_srcs,
     include_directories: [root_inc] + cuda_inc,
     link_with: ygg_core_lib,
-    cpp_args: cuda_defines,
-    dependencies: cuda_deps)
+    cpp_args: cuda_defines + opencl_defines,
+    dependencies: cuda_deps + opencl_deps)
 endif
 
 # ---------------------------------------------------------------- coverage

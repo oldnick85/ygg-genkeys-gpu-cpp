@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(ygg-genkeys-gpu-cpp
-    VERSION 0.2.0
-    DESCRIPTION "Yggdrasil high-address key miner: CPU + CUDA backends"
+    VERSION 0.3.0
+    DESCRIPTION "Yggdrasil high-address key miner: CPU + CUDA + OpenCL backends"
     LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -15,6 +15,7 @@ include(GNUInstallDirs)
 option(BUILD_TESTS "Build the unit tests (googletest)" ON)
 option(BUILD_BENCH "Build micro benchmarks" ON)
 option(ENABLE_CUDA "Enable the CUDA backend (needs the nvcc toolkit)" ON)
+option(ENABLE_OPENCL "Enable the OpenCL backend (needs ocl-icd-opencl-dev / an OpenCL ICD + headers)" OFF)
 option(ENABLE_COVERAGE "Build with coverage instrumentation (Debug-like)" OFF)
 option(ENABLE_SANITIZERS "Build with AddressSanitizer + UBSan (tests: scripts/test_sanitizers.sh)" OFF)
 
@@ -39,6 +40,35 @@ if(ENABLE_CUDA)
     endif()
 else()
     message(STATUS "CUDA backend disabled by option")
+endif()
+
+# ---------------------------------------------------------------------------
+# OpenCL backend detection (optional): the kernels are OpenCL C source
+# compiled by the DRIVER at runtime, so the build needs only the ICD loader
+# + headers and embeds the source text via a small codegen step
+# (scripts/embed_cl.py).
+# ---------------------------------------------------------------------------
+set(YGG_HAVE_OPENCL OFF)
+if(ENABLE_OPENCL)
+    find_package(OpenCL QUIET)
+    if(OpenCL_FOUND)
+        # the codegen step needs python3 (the project already depends on it
+        # for scripts/gen_test_vectors.py at development time)
+        find_package(Python3 COMPONENTS Interpreter REQUIRED)
+        set(YGG_HAVE_OPENCL ON)
+        add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/opencl_kernels_str.h
+            COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_cl.py
+                    ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/opencl/opencl_kernels.cl
+                    ${CMAKE_CURRENT_BINARY_DIR}/opencl_kernels_str.h
+            DEPENDS src/engine/opencl/opencl_kernels.cl scripts/embed_cl.py
+            COMMENT "Embedding opencl_kernels.cl into opencl_kernels_str.h")
+        message(STATUS "OpenCL backend enabled (${OPENCL_LIBRARIES})")
+    else()
+        message(STATUS "OpenCL not found (install ocl-icd-opencl-dev) -- building without the OpenCL backend")
+    endif()
+else()
+    message(STATUS "OpenCL backend disabled by option")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -76,6 +106,11 @@ if(YGG_HAVE_CUDA)
     target_include_directories(ygg_genkeys_core SYSTEM PUBLIC
         ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES})
 endif()
+if(YGG_HAVE_OPENCL)
+    target_compile_definitions(ygg_genkeys_core PUBLIC YGG_HAVE_OPENCL=1)
+    target_include_directories(ygg_genkeys_core SYSTEM PUBLIC
+        ${OpenCL_INCLUDE_DIRS})
+endif()
 if(ENABLE_COVERAGE)
     target_compile_options(ygg_genkeys_core PUBLIC --coverage -O1 -g)
     target_link_options(ygg_genkeys_core PUBLIC --coverage)
@@ -93,6 +128,12 @@ if(YGG_HAVE_CUDA)
     # cuda_engine.cpp + runtime API + cudart
     target_sources(${PROJECT_NAME} PRIVATE src/engine/cuda/cuda_engine.cpp)
     target_link_libraries(${PROJECT_NAME} PRIVATE CUDA::cudart)
+endif()
+if(YGG_HAVE_OPENCL)
+    target_sources(${PROJECT_NAME} PRIVATE
+        src/engine/opencl/opencl_engine.cpp
+        ${CMAKE_CURRENT_BINARY_DIR}/opencl_kernels_str.h)
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${OpenCL_LIBRARIES})
 endif()
 
 install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -139,6 +180,7 @@ if(BUILD_TESTS)
         tests/test_options.cpp
         tests/test_cuda.cpp
         tests/test_cpu_engine.cpp
+        tests/test_opencl.cpp
         tests/test_format.cpp
         tests/test_runner.cpp)
     target_link_libraries(ygg_genkeys_tests PRIVATE ygg_genkeys_core ${YGG_GTEST_TARGET})
@@ -148,6 +190,14 @@ if(BUILD_TESTS)
     if(YGG_HAVE_CUDA)
         target_sources(ygg_genkeys_tests PRIVATE src/engine/cuda/cuda_engine.cpp)
         target_link_libraries(ygg_genkeys_tests PRIVATE CUDA::cudart)
+    endif()
+    if(YGG_HAVE_OPENCL)
+        # test_opencl.cpp hosts the .cl host-simulation tests in EVERY
+        # build; the real-device test compiles only with the backend on.
+        target_sources(ygg_genkeys_tests PRIVATE
+            src/engine/opencl/opencl_engine.cpp
+            ${CMAKE_CURRENT_BINARY_DIR}/opencl_kernels_str.h)
+        target_link_libraries(ygg_genkeys_tests PRIVATE ${OpenCL_LIBRARIES})
     endif()
     add_test(NAME ygg_genkeys_tests COMMAND ygg_genkeys_tests)
 endif()
@@ -159,6 +209,12 @@ if(BUILD_BENCH AND NOT ENABLE_COVERAGE)
     if(YGG_HAVE_CUDA)
         target_sources(ygg_genkeys_bench PRIVATE src/engine/cuda/cuda_engine.cpp)
         target_link_libraries(ygg_genkeys_bench PRIVATE CUDA::cudart)
+    endif()
+    if(YGG_HAVE_OPENCL)
+        target_sources(ygg_genkeys_bench PRIVATE
+            src/engine/opencl/opencl_engine.cpp
+            ${CMAKE_CURRENT_BINARY_DIR}/opencl_kernels_str.h)
+        target_link_libraries(ygg_genkeys_bench PRIVATE ${OpenCL_LIBRARIES})
     endif()
 endif()
 

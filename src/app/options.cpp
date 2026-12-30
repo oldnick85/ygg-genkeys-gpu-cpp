@@ -28,7 +28,7 @@ struct OptionSpec
     std::string_view help;        ///< one-line description
 };
 
-constexpr std::array<OptionSpec, 11> kOptions{{
+constexpr std::array<OptionSpec, 12> kOptions{{
     {"threads", "-t", "--threads", "N",
      "worker threads (0 = all cores)"},
     {"timeout", "-T", "--timeout", "SEC",
@@ -38,7 +38,7 @@ constexpr std::array<OptionSpec, 11> kOptions{{
     {"min-z", "-m", "--min-z", "BITS",
      "engine hit threshold: report keys with at least BITS zero bits"},
     {"blocks", "-B", "--blocks", "N",
-     "CUDA grid size in blocks (0 = autodetect)"},
+     "GPU grid size in blocks, CUDA/OpenCL (0 = autodetect)"},
     {"verbose", "-v", "--verbose", "",
      "verbose statistics"},
     {"ipv6-nice", "-n", "--ipv6-nice", "",
@@ -49,6 +49,8 @@ constexpr std::array<OptionSpec, 11> kOptions{{
      "force the CPU backend"},
     {"gpu", "", "--gpu", "",
      "force the CUDA backend"},
+    {"opencl", "", "--opencl", "",
+     "force the OpenCL backend"},
     {"help", "-h", "--help", "",
      "show this help message"},
 }};
@@ -134,6 +136,7 @@ ParseResult ParseOptions(int argc, char** argv, const std::string& prog)
     bool help = false;
     bool opt_cpu = false;
     bool opt_gpu = false;
+    bool opt_opencl = false;
     const std::string usage = BuildUsage(prog_name(prog));
 
     /// name arrives without the leading "--" (it is stripped from argv);
@@ -162,6 +165,7 @@ ParseResult ParseOptions(int argc, char** argv, const std::string& prog)
         if (spec.id == "subnet") { s.print_subnet = true; return true; }
         if (spec.id == "cpu") { opt_cpu = true; return true; }
         if (spec.id == "gpu") { opt_gpu = true; return true; }
+        if (spec.id == "opencl") { opt_opencl = true; return true; }
         if (spec.id == "help") { help = true; return true; }
         long long number = 0;
         if (not parse_uint(value, number) or
@@ -276,8 +280,8 @@ ParseResult ParseOptions(int argc, char** argv, const std::string& prog)
         result.settings.help_text = usage;
         return result;
     }
-    if (opt_cpu and opt_gpu) {
-        result.error = "--cpu and --gpu are mutually exclusive";
+    if ((opt_cpu ? 1 : 0) + (opt_gpu ? 1 : 0) + (opt_opencl ? 1 : 0) > 1) {
+        result.error = "--cpu, --gpu and --opencl are mutually exclusive";
         result.settings.help_text = usage;
         return result;
     }
@@ -294,7 +298,8 @@ ParseResult ParseOptions(int argc, char** argv, const std::string& prog)
     s.gpu_blocks = (uint32_t)v.blocks;
     s.engine = opt_cpu ? EngineKind::Cpu
               : opt_gpu ? EngineKind::Gpu
-                        : EngineKind::Auto;
+                        : opt_opencl ? EngineKind::Opencl
+                                     : EngineKind::Auto;
     result.ok = true;
     return result;
 }

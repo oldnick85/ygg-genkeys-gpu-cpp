@@ -64,7 +64,10 @@ TEST(Cuda, SimulatedKernelDeterministicLane0Search)
     EXPECT_TRUE(h.seed[25] == 0);
     EXPECT_TRUE(h.seed[26] == 0);
     EXPECT_TRUE(h.seed[27] == 0);
-    // attempts flushed in batches of 256 (8192 attempts -> 32 flushes);
+    // attempts flush batched: the first batch immediately (so the counter
+    // is alive from the first round on slow devices too), then every 256,
+    // plus the bounded sim's tail flush -- the total is always the exact
+    // number of attempts made (8192);
     // the batch size matters on real GPUs: 4096 batches made the host-side
     // rate invisible at ~1e2 keys/s/thread ("0 keys/s" on the first
     // RTX 3060 run)

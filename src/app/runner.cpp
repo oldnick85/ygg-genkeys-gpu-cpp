@@ -12,6 +12,9 @@
 #if defined(YGG_HAVE_CUDA)
 #include "../engine/cuda/cuda_engine.hpp"
 #endif
+#if defined(YGG_HAVE_OPENCL)
+#include "../engine/opencl/opencl_engine.hpp"
+#endif
 #include "../util/format.hpp"
 #include "../util/print.hpp"
 
@@ -72,10 +75,23 @@ int Runner::Run()
             "using the CPU backend");
     }
 #endif
+#if !defined(YGG_HAVE_OPENCL)
+    if (settings_.engine == EngineKind::Opencl) {
+        println(stderr,
+            "warning: --opencl requested but this binary was built without "
+            "OpenCL support (ocl-icd-opencl-dev + -Denable_opencl=true at "
+            "configure time); using the CPU backend");
+    }
+#endif
 
+    // Engine chain: CUDA first, then OpenCL, then CPU. `--gpu`/`--opencl`
+    // make the absence of THEIR backend an error; Auto degrades with one
+    // combined diagnostic. A forced backend never spills over into the
+    // other GPU backend (--gpu stays CUDA-only, --opencl stays OpenCL-only).
+    std::vector<std::string> gpu_failures;
 #if defined(YGG_HAVE_CUDA)
-    const bool want_gpu = settings_.engine != EngineKind::Cpu;
-    if (want_gpu) {
+    if (settings_.engine == EngineKind::Auto or
+        settings_.engine == EngineKind::Gpu) {
         auto gpu = std::make_unique<CudaEngine>();
         if (gpu->Ok()) {
             engine_ = std::move(gpu);
@@ -91,12 +107,43 @@ int Runner::Run()
                     gpu->Error());
             return 1;
         } else {
-            println("CUDA unavailable ({}); falling back to CPU",
-                    gpu->Error());
+            gpu_failures.push_back("cuda: " + gpu->Error());
+        }
+    }
+#endif
+#if defined(YGG_HAVE_OPENCL)
+    if (not engine_ and
+        (settings_.engine == EngineKind::Auto or
+         settings_.engine == EngineKind::Opencl)) {
+        auto ocl = std::make_unique<OpenclEngine>();
+        if (ocl->Ok()) {
+            engine_ = std::move(ocl);
+            if (settings_.verbose) {
+                std::string name;
+                uint32_t cus = 0;
+                if (OpenclProbe(name, &cus)) {
+                    println("OpenCL device: {} ({} compute units)", name,
+                            cus);
+                }
+            }
+        } else if (settings_.engine == EngineKind::Opencl) {
+            println(stderr, "error: OpenCL backend unavailable: {}",
+                    ocl->Error());
+            return 1;
+        } else {
+            gpu_failures.push_back("opencl: " + ocl->Error());
         }
     }
 #endif
     if (not engine_) {
+        if (settings_.engine == EngineKind::Auto and not gpu_failures.empty()) {
+            std::string joined = gpu_failures[0];
+            for (std::size_t i = 1; i < gpu_failures.size(); ++i) {
+                joined += "; " + gpu_failures[i];
+            }
+            println("GPU backends unavailable ({}); falling back to CPU",
+                    joined);
+        }
         engine_ = std::make_unique<CpuEngine>(HostTables());
     }
     if (not EngineSelectionMessage()) {

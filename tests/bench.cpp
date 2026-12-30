@@ -19,6 +19,9 @@
 #if defined(YGG_HAVE_CUDA)
 #include "../src/engine/cuda/cuda_engine.hpp"
 #endif
+#if defined(YGG_HAVE_OPENCL)
+#include "../src/engine/opencl/opencl_engine.hpp"
+#endif
 
 
 using namespace ygg_genkeys;
@@ -182,6 +185,35 @@ int run_benchmarks(int argc, char** argv)
             println("gpu engine       : {:8.2f} Mkeys/s ({}, {} SMs)",
                    static_cast<double>(engine.Attempts()) / secs / 1e6,
                    name, sms);
+        }
+    }
+#endif
+#if defined(YGG_HAVE_OPENCL)
+    // ---- OpenCL engine throughput (OpenCL builds; needs a visible device)
+    {
+        OpenclEngine engine;
+        if (not engine.Ok()) {
+            println("opencl engine   : unavailable ({})",
+                    engine.Error());
+        } else {
+            std::string name;
+            uint32_t cus = 0;
+            OpenclProbe(name, &cus);
+            std::atomic<uint32_t> threshold{40};  // suppress hit I/O noise
+            ThreadSafeQueue<Candidate> queue;
+            EngineParams params;
+            params.seeds = SeedSequence{};
+            params.threads = 1;
+            params.threshold = &threshold;
+            engine.Start(params, queue);
+            std::this_thread::sleep_for(
+                std::chrono::duration<double>(secs));
+            engine.Stop();
+            while (queue.try_pop_front()) {
+            }
+            println("opencl engine   : {:8.2f} Mkeys/s ({}, {} CUs)",
+                   static_cast<double>(engine.Attempts()) / secs / 1e6,
+                   name, cus);
         }
     }
 #endif

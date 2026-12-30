@@ -1,5 +1,6 @@
 /// \file
-/// \brief The search engine abstraction shared by the CPU and CUDA backends.
+/// \brief The search engine abstraction shared by the CPU, CUDA and OpenCL
+/// backends.
 ///
 /// Contract:
 ///  * The engine consumes a shared, host-updated `threshold` (the current
@@ -46,7 +47,7 @@ class IEngine
     virtual void Stop() = 0;
     /// Total attempts so far.
     [[nodiscard]] virtual uint64_t Attempts() const = 0;
-    /// Human-readable backend name ("cpu" / "cuda").
+    /// Human-readable backend name ("cpu" / "cuda" / "opencl").
     [[nodiscard]] virtual std::string Name() const = 0;
 };
 

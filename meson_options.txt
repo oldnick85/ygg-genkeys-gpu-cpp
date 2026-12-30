@@ -17,6 +17,12 @@ option(
   description: 'Enable the CUDA backend (requires the nvcc toolkit)',
 )
 option(
+  'enable_opencl',
+  type: 'boolean',
+  value: false,
+  description: 'Enable the OpenCL backend (requires ocl-icd-opencl-dev / an OpenCL ICD + headers)',
+)
+option(
   'gpu_arch',
   type: 'string',
   value: 'native',
