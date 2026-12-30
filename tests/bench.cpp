@@ -104,7 +104,7 @@ int run_benchmarks(int argc, char** argv)
                                           tab);
                 seeds[0][31] = pubs[0][0];
             }
-            n += 16 * kBatch;
+            n += 16 * (uint64_t)kBatch;
         }
         const double dt = now_secs() - t0;
         println("ed25519 keygen(b) : {:8.2f} Mkeys/s (1 thread, batched, {} total)",

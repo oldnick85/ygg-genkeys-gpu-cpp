@@ -76,8 +76,10 @@ constexpr std::array<std::array<uint8_t, 32>, 3> kSelfPubs{{
     }},
 }};
 
-static_assert(sizeof(kSelfSeeds) == 3 * 32, "self-test seeds must be packed");
-static_assert(sizeof(kSelfPubs) == 3 * 32, "self-test pubs must be packed");
+static_assert(sizeof(kSelfSeeds) == 3 * sizeof(kSelfSeeds[0]),
+              "self-test seeds must be packed");
+static_assert(sizeof(kSelfPubs) == 3 * sizeof(kSelfPubs[0]),
+              "self-test pubs must be packed");
 
 std::string cl_err_text(cl_int rc)
 {

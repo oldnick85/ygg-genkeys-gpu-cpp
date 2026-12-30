@@ -22,7 +22,10 @@ struct dim3
 };
 
 using cudaStream_t = void*;
-enum cudaError
+// Fixed small base: the shim carries a single status code, and the default
+// int-sized enum would draw performance-enum-size (the real cudaError
+// lives in cuda_runtime.h on the nvcc path below).
+enum cudaError : uint8_t
 {
     cudaSuccess = 0
 };
@@ -62,24 +65,34 @@ inline void ygg_atomic_add64(uint64_t* address, uint64_t value)
     *address += value;
 }
 
-#define __threadfence() ((void)0)
-#define __restrict__
+// The double-underscore spellings are deliberate: they mirror the exact
+// CUDA keywords kernels.cu must use, so the host simulation defines them
+// away rather than renaming them at every call site. That spelling is what
+// bugprone-reserved-identifier objects to; these macros exist only in
+// this host-sim branch and never reach nvcc.
+#define __threadfence() ((void)0)  // NOLINT(bugprone-reserved-identifier)
+#define __restrict__  // NOLINT(bugprone-reserved-identifier)
 
 // The search kernel stages a comb window row in shared memory. Under the
 // host simulation these CUDA storage-class / barrier keywords degrade to
 // plain function-local storage and a no-op barrier: the simulated block is
 // a single thread (blockIdx == threadIdx == 0, blockDim == 1), so the
 // cooperative staging loop just runs 256 iterations on that one thread.
-#define __shared__
-#define __syncthreads() ((void)0)
+#define __shared__  // NOLINT(bugprone-reserved-identifier)
+#define __syncthreads() ((void)0)  // NOLINT(bugprone-reserved-identifier)
 
 inline cudaError_t cudaGetLastError()
 {
     return cudaSuccess;
 }
 
-/// Kernel qualifier in simulation mode: an ordinary (inlineable) function.
-#define YGG_KERNEL static
+/// Kernel qualifier in simulation mode: an ordinary (inlineable) function,
+/// internal to the including TU. The [[maybe_unused]]: not every TU that
+/// compiles the kernel source calls every kernel (the sim tests reach
+/// selftest_kernel only through selftest_one; the device launch path
+/// exists in nvcc builds), and a static function no TU calls draws
+/// -Wunused-function from the compilers and clang-tidy alike.
+#define YGG_KERNEL [[maybe_unused]] static
 
 #else  // real CUDA compilation
 

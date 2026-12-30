@@ -111,7 +111,7 @@ YGG_HD inline void ge_encode(std::array<uint8_t, 32>& out, const Ge25519& p)
 YGG_HD inline bool ge_frombytes(Ge25519& out, const std::array<uint8_t, 32>& s)
 {
     std::array<uint8_t, 32> yb = s;
-    const uint32_t sign = (uint32_t)(yb[31] >> 7);
+    const auto sign = (uint32_t)(yb[31] >> 7);
     yb[31] = (uint8_t)(yb[31] & 0x7fu);
     const Fe25519 y = fe_from_bytes(yb);
     const Fe25519 y2 = fe_sq(y);

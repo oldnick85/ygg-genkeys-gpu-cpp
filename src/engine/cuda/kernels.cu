@@ -203,7 +203,9 @@ YGG_KERNEL void selftest_kernel(const crypto::CombTables* tables,
                                  const uint8_t* seeds, const uint8_t* pubs,
                                  int n, int* mismatches)
 {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    // uint32 grid arithmetic narrowed to the conventional int thread id;
+    // the cast is explicit so bugprone-narrowing-conversions stays quiet.
+    const int i = (int)(blockIdx.x * blockDim.x + threadIdx.x);
     if (i < n and not selftest_one(tables, seeds, pubs, i)) {
         atomicAdd(mismatches, 1);
     }

@@ -26,12 +26,15 @@
 // The OpenCL storage-class keywords are textual macros: they must be
 // defined BEFORE opencl_kernels.cl is included and are invisible to the
 // OpenCL driver (this header is never shipped to it -- the engine feeds the
-// driver the raw .cl text).
-#define __kernel
-#define __global
-#define __local
-#define __private
-#define __constant const
+// driver the raw .cl text). The double-underscore spelling is what
+// bugprone-reserved-identifier objects to; like the CUDA twin
+// (cuda_compat.hpp), the host simulation keeps it on purpose -- these
+// macros exist only on the host-sim path and never reach an OpenCL driver.
+#define __kernel  // NOLINT(bugprone-reserved-identifier)
+#define __global  // NOLINT(bugprone-reserved-identifier)
+#define __local  // NOLINT(bugprone-reserved-identifier)
+#define __private  // NOLINT(bugprone-reserved-identifier)
+#define __constant const  // NOLINT(bugprone-reserved-identifier)
 
 namespace ygg_genkeys::ocl_sim
 {

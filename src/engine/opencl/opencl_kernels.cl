@@ -37,6 +37,14 @@
  * test-suite build instead of a device-only build failure.
  */
 
+// clang-tidy guard: this file is OpenCL C, not C++ -- it is pulled into the
+// unit-test TU as plain text behind the opencl_host_sim.hpp prelude, which
+// makes the C++-only checks (std::array, using-declarations, enum macros,
+// bool literals...) fire on it. They do not apply to a C99-based kernel
+// language; the file's own gate is the strict OpenCL C 1.2 syntax-check CI
+// job plus the bit-for-bit parity fuzz tests against the C++ core.
+// NOLINTBEGIN
+
 #ifdef __OPENCL_VERSION__
 #pragma OPENCL EXTENSION cl_khr_int64_base_atomics : enable
 #pragma OPENCL EXTENSION cl_khr_int64_extended_atomics : enable
@@ -703,3 +711,4 @@ __kernel void selftest_kernel(__global const ge_precomp* tables,
         }
     }
 }
+// NOLINTEND

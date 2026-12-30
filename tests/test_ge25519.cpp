@@ -31,7 +31,9 @@ bool feq(const Fe25519& a, const Fe25519& b) { return fe_eq(a, b); }
 std::array<uint8_t, 32> bytes_from_hex(const std::string& hex)
 {
     std::array<uint8_t, 32> b{};
-    for (int i = 0; i < 32; ++i) {
+    // std::size_t counter: 2 * i must reach substr() in its size_type to
+    // keep bugprone-implicit-widening-of-multiplication-result quiet.
+    for (std::size_t i = 0; i < 32; ++i) {
         b[i] = (uint8_t)strtoul(hex.substr(2 * i, 2).c_str(), nullptr, 16);
     }
     return b;
@@ -198,10 +200,9 @@ TEST(Ge25519, PointCompressionRoundTrip)
     build_comb_tables(tab);
     // golden encodings: every generated small multiple of B decodes back
     // onto the curve and re-encodes byte-identically
-    for (std::size_t i = 0;
-         i < ygg_genkeys::test_vectors::kSmallMultiples.size(); ++i) {
-        const std::string h(ygg_genkeys::test_vectors::kSmallMultiples[i]);
-        const std::array<uint8_t, 32> enc = bytes_from_hex(h);
+    for (const std::string_view h : ygg_genkeys::test_vectors::kSmallMultiples) {
+        const std::string hs(h);
+        const std::array<uint8_t, 32> enc = bytes_from_hex(hs);
         Ge25519 p{};
         ASSERT_TRUE(ge_frombytes(p, enc));
         EXPECT_TRUE(ge_on_curve(p));

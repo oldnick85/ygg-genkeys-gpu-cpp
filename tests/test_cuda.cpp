@@ -90,7 +90,9 @@ TEST(Cuda, SimulatedSelfTestKernel)
     const std::string seed_hex(ygg_genkeys::test_vectors::kRfc8032[0][0]);
     const std::string pub_hex(ygg_genkeys::test_vectors::kRfc8032[0][1]);
     std::array<uint8_t, 32> seeds{}, pubs{};
-    for (int i = 0; i < 32; ++i) {
+    // std::size_t counter: 2 * i must reach substr() in its size_type to
+    // keep bugprone-implicit-widening-of-multiplication-result quiet.
+    for (std::size_t i = 0; i < 32; ++i) {
         seeds[i] = (uint8_t)strtoul(seed_hex.substr(2 * i, 2).c_str(), nullptr, 16);
         pubs[i] = (uint8_t)strtoul(pub_hex.substr(2 * i, 2).c_str(), nullptr, 16);
     }
@@ -116,15 +118,17 @@ TEST(Cuda, SimulatedSelfTestKernel)
     for (int v = 0; v < 3; ++v) {
         const std::string sh(ygg_genkeys::test_vectors::kRfc8032[v][0]);
         const std::string ph(ygg_genkeys::test_vectors::kRfc8032[v][1]);
-        for (int i = 0; i < 32; ++i) {
+        for (std::size_t i = 0; i < 32; ++i) {
             seeds3[v][i] =
                 (uint8_t)strtoul(sh.substr(2 * i, 2).c_str(), nullptr, 16);
             pubs3[v][i] =
                 (uint8_t)strtoul(ph.substr(2 * i, 2).c_str(), nullptr, 16);
         }
     }
-    static_assert(sizeof(seeds3) == 3 * 32, "self-test buffers must be packed");
-    static_assert(sizeof(pubs3) == 3 * 32, "self-test buffers must be packed");
+    static_assert(sizeof(seeds3) == 3 * sizeof(seeds3[0]),
+                  "self-test buffers must be packed");
+    static_assert(sizeof(pubs3) == 3 * sizeof(pubs3[0]),
+                  "self-test buffers must be packed");
     mm = 0;
     EXPECT_TRUE(ygg_launch_selftest(nullptr, 3, 1, &tab, seeds3.data(), pubs3.data(), 3, &mm) ==
           cudaSuccess);

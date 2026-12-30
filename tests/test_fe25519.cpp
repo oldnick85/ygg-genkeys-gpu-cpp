@@ -198,7 +198,9 @@ TEST(Fe25519, FeConstantsMatchGeneratedVectors)
     const std::string dh(ygg_genkeys::test_vectors::kD);
     const std::string ih(ygg_genkeys::test_vectors::kI);
     std::array<uint8_t, 32> db{}, ib{};
-    for (int i = 0; i < 32; ++i) {
+    // std::size_t counter: 2 * i must reach substr() in its size_type to
+    // keep bugprone-implicit-widening-of-multiplication-result quiet.
+    for (std::size_t i = 0; i < 32; ++i) {
         db[i] = (uint8_t)strtoul(dh.substr(2 * i, 2).c_str(), nullptr, 16);
         ib[i] = (uint8_t)strtoul(ih.substr(2 * i, 2).c_str(), nullptr, 16);
     }
