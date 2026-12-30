@@ -1,0 +1,26 @@
+var searchData=
+[
+  ['candidate_0',['Candidate',['../structygg__genkeys_1_1Candidate.html',1,'ygg_genkeys']]],
+  ['candidate_2ehpp_1',['candidate.hpp',['../candidate_8hpp.html',1,'']]],
+  ['cl_5ftarget_5fopencl_5fversion_2',['CL_TARGET_OPENCL_VERSION',['../opencl__engine_8cpp.html#a5990dea19d4ccb046a3d81b311457add',1,'opencl_engine.cpp']]],
+  ['clamp_5fscalar_3',['clamp_scalar',['../namespaceygg__genkeys_1_1crypto.html#a01ca424a7c332f8bc495972500734785',1,'ygg_genkeys::crypto']]],
+  ['clk_5fglobal_5fmem_5ffence_4',['CLK_GLOBAL_MEM_FENCE',['../namespaceygg__genkeys_1_1ocl__sim.html#a6487c9edcdb4cde6f3f3c280cc2cd96c',1,'ygg_genkeys::ocl_sim']]],
+  ['clk_5flocal_5fmem_5ffence_5',['CLK_LOCAL_MEM_FENCE',['../namespaceygg__genkeys_1_1ocl__sim.html#a63e05ed6c89ef51a7dd520a35afc8ba1',1,'ygg_genkeys::ocl_sim']]],
+  ['combtables_6',['CombTables',['../structygg__genkeys_1_1crypto_1_1CombTables.html',1,'ygg_genkeys::crypto']]],
+  ['context_7',['context',['../structygg__genkeys_1_1OpenclEngine_1_1Impl.html#a25dfbe29d6b28c4ce8794a460f252dc0',1,'ygg_genkeys::OpenclEngine::Impl']]],
+  ['cpp_8',['ygg-genkeys-gpu-cpp',['../index.html',1,'']]],
+  ['cpu_9',['Cpu',['../namespaceygg__genkeys.html#a79ce188661678aa97d6cd9396e961edda54c82ef76ecbbd4c2293e09bae01b54e',1,'ygg_genkeys']]],
+  ['cpu_5fengine_2ecpp_10',['cpu_engine.cpp',['../cpu__engine_8cpp.html',1,'']]],
+  ['cpu_5fengine_2ehpp_11',['cpu_engine.hpp',['../cpu__engine_8hpp.html',1,'']]],
+  ['cpuengine_12',['cpuengine',['../classygg__genkeys_1_1CpuEngine.html#a7e360ea6a387f25a22f494b8122bb97a',1,'ygg_genkeys::CpuEngine::CpuEngine()'],['../classygg__genkeys_1_1CpuEngine.html',1,'ygg_genkeys::CpuEngine']]],
+  ['ctrl_5fq_13',['ctrl_q',['../structygg__genkeys_1_1OpenclEngine_1_1Impl.html#a573cab4b7aaf5208e8eb78368b32eb22',1,'ygg_genkeys::OpenclEngine::Impl']]],
+  ['cu_5fcount_14',['cu_count',['../structygg__genkeys_1_1OpenclEngine_1_1Impl.html#a43fa24e3075b0e0d9fa6cd92bd7a20b9',1,'ygg_genkeys::OpenclEngine::Impl']]],
+  ['cuda_5fcompat_2ehpp_15',['cuda_compat.hpp',['../cuda__compat_8hpp.html',1,'']]],
+  ['cuda_5fengine_2ecpp_16',['cuda_engine.cpp',['../cuda__engine_8cpp.html',1,'']]],
+  ['cuda_5fengine_2ehpp_17',['cuda_engine.hpp',['../cuda__engine_8hpp.html',1,'']]],
+  ['cuda_5fkernels_5finclude_2ehpp_18',['cuda_kernels_include.hpp',['../cuda__kernels__include_8hpp.html',1,'']]],
+  ['cuda_5fstate_2ehpp_19',['cuda_state.hpp',['../cuda__state_8hpp.html',1,'']]],
+  ['cudaavailable_20',['CudaAvailable',['../namespaceygg__genkeys.html#ae02e3537d422a7fc5cffbb08f9e566c7',1,'ygg_genkeys']]],
+  ['cudaengine_21',['cudaengine',['../classygg__genkeys_1_1CudaEngine.html',1,'ygg_genkeys::CudaEngine'],['../classygg__genkeys_1_1CudaEngine.html#a3d1ba3749565c4a78805665152b64090',1,'ygg_genkeys::CudaEngine::CudaEngine()']]],
+  ['cudaprobe_22',['CudaProbe',['../namespaceygg__genkeys.html#afab54100b6aa3718bb27be88eccbef45',1,'ygg_genkeys']]]
+];

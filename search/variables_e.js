@@ -1,0 +1,16 @@
+var searchData=
+[
+  ['seed_0',['seed',['../structygg__genkeys_1_1cuda_1_1HitRecord.html#a37e5343821cf861c3a12be96a66093a1',1,'ygg_genkeys::cuda::HitRecord::seed'],['../structygg__genkeys_1_1opencl_1_1HitRecord.html#a4d55e744a7921400729f96f1fe7a21bf',1,'ygg_genkeys::opencl::HitRecord::seed'],['../structygg__genkeys_1_1test__vectors_1_1KeyAddrVector.html#ab60ba1d564f0f376c1ea1ac851fe54b0',1,'ygg_genkeys::test_vectors::KeyAddrVector::seed'],['../structygg__genkeys_1_1test__vectors_1_1EngineHit.html#a58fa3f2b003e5a354c2ade1ca059cddc',1,'ygg_genkeys::test_vectors::EngineHit::seed'],['../structygg__genkeys_1_1Candidate.html#a6478390cd965cf994cd0f240b9193443',1,'ygg_genkeys::Candidate::seed']]],
+  ['seeds_1',['seeds',['../structygg__genkeys_1_1EngineParams.html#a02e9f4ff31f7fca86ac55fd89d5c8e6c',1,'ygg_genkeys::EngineParams']]],
+  ['seq_2',['seq',['../structygg__genkeys_1_1cuda_1_1HitRecord.html#a18f8e8438e80c0868defeb43941b01d9',1,'ygg_genkeys::cuda::HitRecord::seq'],['../structygg__genkeys_1_1opencl_1_1HitRecord.html#aa5f487a2d3acdf088a71f5336752b990',1,'ygg_genkeys::opencl::HitRecord::seq']]],
+  ['settings_3',['settings',['../structygg__genkeys_1_1ParseResult.html#a8618c106897505fdde3318c46cf91406',1,'ygg_genkeys::ParseResult']]],
+  ['shadow_4',['shadow',['../structygg__genkeys_1_1CudaEngine_1_1Impl.html#ae9e58bde9a00824afcfd7eb14925c208',1,'ygg_genkeys::CudaEngine::Impl::shadow'],['../structygg__genkeys_1_1OpenclEngine_1_1Impl.html#aed8d4a1fdfaa5a8b9e9d573305dca2e0',1,'ygg_genkeys::OpenclEngine::Impl::shadow']]],
+  ['short_5fname_5',['short_name',['../options_8cpp.html#a3291f652bf4c0535949f3511090f86e9',1,'options.cpp']]],
+  ['sim_5fglobal_5fid_6',['sim_global_id',['../namespaceygg__genkeys_1_1ocl__sim.html#a58ceca8baa547ef9762ad13c99ff95d6',1,'ygg_genkeys::ocl_sim']]],
+  ['sq_7',['sq',['../structygg__genkeys_1_1test__vectors_1_1FeVector.html#a927a76575e37e31afbdb59a35169b85d',1,'ygg_genkeys::test_vectors::FeVector']]],
+  ['started_8',['started',['../structygg__genkeys_1_1OpenclEngine_1_1Impl.html#aee04b2d361c8706b6b64d780fb523635',1,'ygg_genkeys::OpenclEngine::Impl::started'],['../structygg__genkeys_1_1CudaEngine_1_1Impl.html#aa15057d662277be6eef6872bc81380d3',1,'ygg_genkeys::CudaEngine::Impl::started']]],
+  ['stop_9',['stop',['../structygg__genkeys_1_1CudaEngine_1_1Impl.html#a20a3950f18d075d0b8c10ebfd3d020bc',1,'ygg_genkeys::CudaEngine::Impl::stop'],['../structygg__genkeys_1_1cuda_1_1DeviceState.html#a67ad3ea51ac4fcb4a2e85ded7d1f66a8',1,'ygg_genkeys::cuda::DeviceState::stop'],['../structygg__genkeys_1_1OpenclEngine_1_1Impl.html#a6bb44b72481d5399fc2e86e2b101dccb',1,'ygg_genkeys::OpenclEngine::Impl::stop'],['../structygg__genkeys_1_1opencl_1_1DeviceState.html#ad49fb819dd74950ef7bea877cb8bd203',1,'ygg_genkeys::opencl::DeviceState::stop']]],
+  ['stream_10',['stream',['../structygg__genkeys_1_1CudaEngine_1_1Impl.html#a87783ae4ecffab6e9adc4164448ba77e',1,'ygg_genkeys::CudaEngine::Impl']]],
+  ['subnet_11',['subnet',['../structygg__genkeys_1_1test__vectors_1_1KeyAddrVector.html#a27f77bebbed00489770c371b21006c2f',1,'ygg_genkeys::test_vectors::KeyAddrVector']]],
+  ['sum_12',['sum',['../structygg__genkeys_1_1test__vectors_1_1FeVector.html#ad7d98ebdeae68544db28218f871157e4',1,'ygg_genkeys::test_vectors::FeVector']]]
+];

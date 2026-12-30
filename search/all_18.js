@@ -1,0 +1,27 @@
+var searchData=
+[
+  ['y_0',['Y',['../structygg__genkeys_1_1crypto_1_1Ge25519.html#a30b06d6b989ade7ab790ec2617dad09e',1,'ygg_genkeys::crypto::Ge25519']]],
+  ['ygg_20genkeys_20gpu_20cpp_1',['ygg-genkeys-gpu-cpp',['../index.html',1,'']]],
+  ['ygg_5faddress_2ehpp_2',['ygg_address.hpp',['../ygg__address_8hpp.html',1,'']]],
+  ['ygg_5fatomic_5fadd64_3',['ygg_atomic_add64',['../cuda__compat_8hpp.html#a033c932cdf9dba734d279aa32c5988e4',1,'cuda_compat.hpp']]],
+  ['ygg_5fcuda_5fhost_5fsim_4',['YGG_CUDA_HOST_SIM',['../test__cuda_8cpp.html#a4af9b6e47a6aa724c42aef8fa4916ec3',1,'test_cuda.cpp']]],
+  ['ygg_5fdv_5',['YGG_DV',['../portable_8hpp.html#a60477717d186b4d17831cc4500667193',1,'portable.hpp']]],
+  ['ygg_5fgenkeys_6',['ygg_genkeys',['../namespaceygg__genkeys.html',1,'']]],
+  ['ygg_5fgenkeys_3a_3acrypto_7',['crypto',['../namespaceygg__genkeys_1_1crypto.html',1,'ygg_genkeys']]],
+  ['ygg_5fgenkeys_3a_3acrypto_3a_3adetail_8',['detail',['../namespaceygg__genkeys_1_1crypto_1_1detail.html',1,'ygg_genkeys::crypto']]],
+  ['ygg_5fgenkeys_3a_3acuda_9',['cuda',['../namespaceygg__genkeys_1_1cuda.html',1,'ygg_genkeys']]],
+  ['ygg_5fgenkeys_3a_3adetail_10',['detail',['../namespaceygg__genkeys_1_1detail.html',1,'ygg_genkeys']]],
+  ['ygg_5fgenkeys_3a_3aocl_11',['ocl',['../namespaceygg__genkeys_1_1ocl.html',1,'ygg_genkeys']]],
+  ['ygg_5fgenkeys_3a_3aocl_5fsim_12',['ocl_sim',['../namespaceygg__genkeys_1_1ocl__sim.html',1,'ygg_genkeys']]],
+  ['ygg_5fgenkeys_3a_3aopencl_13',['opencl',['../namespaceygg__genkeys_1_1opencl.html',1,'ygg_genkeys']]],
+  ['ygg_5fgenkeys_3a_3atest_14',['test',['../namespaceygg__genkeys_1_1test.html',1,'ygg_genkeys']]],
+  ['ygg_5fgenkeys_3a_3atest_5fvectors_15',['test_vectors',['../namespaceygg__genkeys_1_1test__vectors.html',1,'ygg_genkeys']]],
+  ['ygg_5fhd_16',['YGG_HD',['../portable_8hpp.html#ad9d013deddbc26c23f0698d0d6ef9793',1,'portable.hpp']]],
+  ['ygg_5fkernel_17',['YGG_KERNEL',['../cuda__compat_8hpp.html#ad00084bd61a8ce45b7a397bec98c0717',1,'cuda_compat.hpp']]],
+  ['ygg_5flaunch_5fsearch_18',['ygg_launch_search',['../cuda__engine_8cpp.html#a4e79cb90bffba4891b5c99db42b1ff10',1,'ygg_launch_search(cudaStream_t stream, unsigned blocks, unsigned threads, const void *tables, const void *base24, void *state):&#160;kernels.cu'],['../kernels_8cu.html#a4e79cb90bffba4891b5c99db42b1ff10',1,'ygg_launch_search(cudaStream_t stream, unsigned blocks, unsigned threads, const void *tables, const void *base24, void *state):&#160;kernels.cu']]],
+  ['ygg_5flaunch_5fselftest_19',['ygg_launch_selftest',['../cuda__engine_8cpp.html#a735efb8e037e899c4d2d360260acc228',1,'ygg_launch_selftest(cudaStream_t stream, unsigned blocks, unsigned threads, const void *tables, const void *seeds, const void *pubs, int n, void *mismatches):&#160;kernels.cu'],['../kernels_8cu.html#a735efb8e037e899c4d2d360260acc228',1,'ygg_launch_selftest(cudaStream_t stream, unsigned blocks, unsigned threads, const void *tables, const void *seeds, const void *pubs, int n, void *mismatches):&#160;kernels.cu']]],
+  ['ygg_5fprint_5fhave_5fstd_20',['YGG_PRINT_HAVE_STD',['../print_8hpp.html#a732cb421139ca7d30ecf67cf204d1da3',1,'print.hpp']]],
+  ['ygg_5fsearch_5fmax_5fblocks_21',['ygg_search_max_blocks',['../cuda__engine_8cpp.html#aa3843c3c07b196723066b044c8e1c0f4',1,'ygg_search_max_blocks(unsigned threads, unsigned *out):&#160;kernels.cu'],['../kernels_8cu.html#aa3843c3c07b196723066b044c8e1c0f4',1,'ygg_search_max_blocks(unsigned threads, unsigned *out):&#160;kernels.cu']]],
+  ['yminusx_22',['yminusx',['../structygg__genkeys_1_1crypto_1_1GePrecomp.html#a9cc57398153ce7327ff0b2a82fb48ed2',1,'ygg_genkeys::crypto::GePrecomp']]],
+  ['yplusx_23',['yplusx',['../structygg__genkeys_1_1crypto_1_1GePrecomp.html#ae5533d4a02366316e4d6f1a52adaaa53',1,'ygg_genkeys::crypto::GePrecomp']]]
+];

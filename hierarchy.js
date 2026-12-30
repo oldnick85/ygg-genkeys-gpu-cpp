@@ -1,0 +1,36 @@
+var hierarchy =
+[
+    [ "ygg_genkeys::Blob< N >", "structygg__genkeys_1_1Blob.html", null ],
+    [ "ygg_genkeys::Blob< 16 >", "structygg__genkeys_1_1Blob.html", null ],
+    [ "ygg_genkeys::Blob< 32 >", "structygg__genkeys_1_1Blob.html", null ],
+    [ "ygg_genkeys::Candidate", "structygg__genkeys_1_1Candidate.html", null ],
+    [ "ygg_genkeys::crypto::CombTables", "structygg__genkeys_1_1crypto_1_1CombTables.html", null ],
+    [ "ygg_genkeys::cuda::DeviceState", "structygg__genkeys_1_1cuda_1_1DeviceState.html", null ],
+    [ "ygg_genkeys::opencl::DeviceState", "structygg__genkeys_1_1opencl_1_1DeviceState.html", null ],
+    [ "ygg_genkeys::test_vectors::EngineHit", "structygg__genkeys_1_1test__vectors_1_1EngineHit.html", null ],
+    [ "ygg_genkeys::EngineParams", "structygg__genkeys_1_1EngineParams.html", null ],
+    [ "ygg_genkeys::crypto::Fe25519", "structygg__genkeys_1_1crypto_1_1Fe25519.html", null ],
+    [ "ygg_genkeys::test_vectors::FeVector", "structygg__genkeys_1_1test__vectors_1_1FeVector.html", null ],
+    [ "ygg_genkeys::crypto::Ge25519", "structygg__genkeys_1_1crypto_1_1Ge25519.html", null ],
+    [ "ygg_genkeys::crypto::GePrecomp", "structygg__genkeys_1_1crypto_1_1GePrecomp.html", null ],
+    [ "ygg_genkeys::cuda::HitRecord", "structygg__genkeys_1_1cuda_1_1HitRecord.html", null ],
+    [ "ygg_genkeys::opencl::HitRecord", "structygg__genkeys_1_1opencl_1_1HitRecord.html", null ],
+    [ "ygg_genkeys::IEngine", "classygg__genkeys_1_1IEngine.html", [
+      [ "ygg_genkeys::CpuEngine", "classygg__genkeys_1_1CpuEngine.html", null ],
+      [ "ygg_genkeys::CudaEngine", "classygg__genkeys_1_1CudaEngine.html", null ],
+      [ "ygg_genkeys::OpenclEngine", "classygg__genkeys_1_1OpenclEngine.html", null ]
+    ] ],
+    [ "ygg_genkeys::CudaEngine::Impl", "structygg__genkeys_1_1CudaEngine_1_1Impl.html", null ],
+    [ "ygg_genkeys::OpenclEngine::Impl", "structygg__genkeys_1_1OpenclEngine_1_1Impl.html", null ],
+    [ "ygg_genkeys::test_vectors::KeyAddrVector", "structygg__genkeys_1_1test__vectors_1_1KeyAddrVector.html", null ],
+    [ "ygg_genkeys::test::Oracle256", "structygg__genkeys_1_1test_1_1Oracle256.html", null ],
+    [ "ygg_genkeys::test::Oracle512", "structygg__genkeys_1_1test_1_1Oracle512.html", null ],
+    [ "ygg_genkeys::ParseResult", "structygg__genkeys_1_1ParseResult.html", null ],
+    [ "ygg_genkeys::Runner", "classygg__genkeys_1_1Runner.html", null ],
+    [ "ygg_genkeys::SeedSequence", "structygg__genkeys_1_1SeedSequence.html", null ],
+    [ "ygg_genkeys::Settings", "structygg__genkeys_1_1Settings.html", null ],
+    [ "ygg_genkeys::crypto::Sha512Ctx", "structygg__genkeys_1_1crypto_1_1Sha512Ctx.html", null ],
+    [ "ygg_genkeys::test_vectors::Sha512Vector", "structygg__genkeys_1_1test__vectors_1_1Sha512Vector.html", null ],
+    [ "ygg_genkeys::ThreadSafeQueue< T >", "classygg__genkeys_1_1ThreadSafeQueue.html", null ],
+    [ "ygg_genkeys::ThreadSafeQueue< ygg_genkeys::Candidate >", "classygg__genkeys_1_1ThreadSafeQueue.html", null ]
+];

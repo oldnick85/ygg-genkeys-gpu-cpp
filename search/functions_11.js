@@ -1,0 +1,7 @@
+var searchData=
+[
+  ['ygg_5fatomic_5fadd64_0',['ygg_atomic_add64',['../cuda__compat_8hpp.html#a033c932cdf9dba734d279aa32c5988e4',1,'cuda_compat.hpp']]],
+  ['ygg_5flaunch_5fsearch_1',['ygg_launch_search',['../cuda__engine_8cpp.html#a4e79cb90bffba4891b5c99db42b1ff10',1,'ygg_launch_search(cudaStream_t stream, unsigned blocks, unsigned threads, const void *tables, const void *base24, void *state):&#160;kernels.cu'],['../kernels_8cu.html#a4e79cb90bffba4891b5c99db42b1ff10',1,'ygg_launch_search(cudaStream_t stream, unsigned blocks, unsigned threads, const void *tables, const void *base24, void *state):&#160;kernels.cu']]],
+  ['ygg_5flaunch_5fselftest_2',['ygg_launch_selftest',['../cuda__engine_8cpp.html#a735efb8e037e899c4d2d360260acc228',1,'ygg_launch_selftest(cudaStream_t stream, unsigned blocks, unsigned threads, const void *tables, const void *seeds, const void *pubs, int n, void *mismatches):&#160;kernels.cu'],['../kernels_8cu.html#a735efb8e037e899c4d2d360260acc228',1,'ygg_launch_selftest(cudaStream_t stream, unsigned blocks, unsigned threads, const void *tables, const void *seeds, const void *pubs, int n, void *mismatches):&#160;kernels.cu']]],
+  ['ygg_5fsearch_5fmax_5fblocks_3',['ygg_search_max_blocks',['../cuda__engine_8cpp.html#aa3843c3c07b196723066b044c8e1c0f4',1,'ygg_search_max_blocks(unsigned threads, unsigned *out):&#160;kernels.cu'],['../kernels_8cu.html#aa3843c3c07b196723066b044c8e1c0f4',1,'ygg_search_max_blocks(unsigned threads, unsigned *out):&#160;kernels.cu']]]
+];
