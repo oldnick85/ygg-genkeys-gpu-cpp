@@ -101,6 +101,38 @@ YGG_HD inline void ge_encode(std::array<uint8_t, 32>& out, const Ge25519& p)
     ge_encode_zinv(out, p, fe_invert(p.Z));
 }
 
+/// Decode a compressed point (RFC 8032, 5.1.3): y is the low 255 bits of
+/// `s`, the sign of x is bit 255. x is recovered ref10-style through
+/// fe_sqrt_ratio (u = y^2-1, v = d*y^2+1, x^2 = u/v); the chain yields one
+/// deterministic root, and the sign bit selects which of the two points the
+/// bytes encode. Non-canonical y (value >= p) wraps, ref10-style. Returns
+/// false when the bytes do not encode a curve point (`out` then stays
+/// untouched). One full-size exponentiation -- off the keygen hot path.
+YGG_HD inline bool ge_frombytes(Ge25519& out, const std::array<uint8_t, 32>& s)
+{
+    std::array<uint8_t, 32> yb = s;
+    const uint32_t sign = (uint32_t)(yb[31] >> 7);
+    yb[31] = (uint8_t)(yb[31] & 0x7fu);
+    const Fe25519 y = fe_from_bytes(yb);
+    const Fe25519 y2 = fe_sq(y);
+    const Fe25519 u = fe_sub(y2, fe_one());
+    const Fe25519 v = fe_add(fe_mul(fe_d(), y2), fe_one());
+    Fe25519 x{};
+    if (not fe_sqrt_ratio(x, u, v)) {
+        return false;
+    }
+    // Round-trip guarantee: the decoded x carries the parity the encoding
+    // claims, so re-encoding reproduces the input bytes bit for bit.
+    if (fe_parity(x) != sign) {
+        x = fe_neg(x);
+    }
+    out.X = x;
+    out.Y = y;
+    out.Z = fe_one();
+    out.T = fe_mul(x, y);
+    return true;
+}
+
 /// On-curve test used by the unit tests (2*(y^2 - x^2 - 1) == d2*x^2*y^2).
 YGG_HD inline bool ge_on_curve(const Ge25519& p)
 {

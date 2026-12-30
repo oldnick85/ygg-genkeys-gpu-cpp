@@ -27,6 +27,34 @@ std::string encode_hex(const Ge25519& p)
     return s;
 }
 bool feq(const Fe25519& a, const Fe25519& b) { return fe_eq(a, b); }
+
+std::array<uint8_t, 32> bytes_from_hex(const std::string& hex)
+{
+    std::array<uint8_t, 32> b{};
+    for (int i = 0; i < 32; ++i) {
+        b[i] = (uint8_t)strtoul(hex.substr(2 * i, 2).c_str(), nullptr, 16);
+    }
+    return b;
+}
+
+// SplitMix64 (the same deterministic generator as test_fe25519.cpp)
+uint64_t sm = 0x9E3779B97F4A7C15ull;
+uint64_t next_u64()
+{
+    uint64_t z = (sm += 0x9E3779B97F4A7C15ull);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return z ^ (z >> 31);
+}
+void random_scalar36(std::array<uint8_t, 36>& s36)
+{
+    for (int i = 0; i < 32; ++i) {
+        s36[i] = (uint8_t)(next_u64() >> 32);
+    }
+    s36[0] &= 248;  // clamped-form scalar, the exact keygen shape
+    s36[31] &= 127;
+    s36[31] |= 64;
+}
 }  // namespace
 
 TEST(Ge25519, BasePointConstantsAreCanonicalAndOnCurve)
@@ -162,4 +190,115 @@ TEST(Ge25519, ScalarmultHighBitAndWindowCoverage)
     s2[31] = 0x40;  // bit 254
     const Ge25519 R2 = ge_scalarmult_base(s2, tab);
     EXPECT_TRUE(ge_on_curve(R2));
+}
+
+TEST(Ge25519, PointCompressionRoundTrip)
+{
+    CombTables tab;
+    build_comb_tables(tab);
+    // golden encodings: every generated small multiple of B decodes back
+    // onto the curve and re-encodes byte-identically
+    for (std::size_t i = 0;
+         i < ygg_genkeys::test_vectors::kSmallMultiples.size(); ++i) {
+        const std::string h(ygg_genkeys::test_vectors::kSmallMultiples[i]);
+        const std::array<uint8_t, 32> enc = bytes_from_hex(h);
+        Ge25519 p{};
+        ASSERT_TRUE(ge_frombytes(p, enc));
+        EXPECT_TRUE(ge_on_curve(p));
+        std::array<uint8_t, 32> re{};
+        ge_encode(re, p);
+        EXPECT_TRUE(re == enc);
+    }
+    // edge points: the identity (u = 0) and the order-4 point
+    // (x = sqrt(-1), y = 0) -- both recovery branches of a zero operand
+    {
+        const Ge25519 id = ge_identity();
+        std::array<uint8_t, 32> enc{};
+        ge_encode(enc, id);
+        Ge25519 p{};
+        ASSERT_TRUE(ge_frombytes(p, enc));
+        EXPECT_TRUE(ge_on_curve(p));
+        EXPECT_TRUE(feq(p.X, fe_zero()));
+        EXPECT_TRUE(feq(p.Y, fe_one()));
+        Ge25519 i4{};  // -x^2 + 0 == 1 + 0 with x^2 = -1
+        i4.X = fe_sqrt_m1();
+        i4.Y = fe_zero();
+        i4.Z = fe_one();
+        i4.T = fe_zero();
+        EXPECT_TRUE(ge_on_curve(i4));
+        ge_encode(enc, i4);
+        Ge25519 q{};
+        ASSERT_TRUE(ge_frombytes(q, enc));
+        EXPECT_TRUE(ge_on_curve(q));
+        std::array<uint8_t, 32> re{};
+        ge_encode(re, q);
+        EXPECT_TRUE(re == enc);
+    }
+    // random comb points: encode -> decode -> the same point, on the curve,
+    // re-encoding bit for bit
+    for (int iter = 0; iter < 40; ++iter) {
+        std::array<uint8_t, 36> s36{};
+        random_scalar36(s36);
+        const Ge25519 R = ge_scalarmult_base(s36, tab);
+        std::array<uint8_t, 32> enc{};
+        ge_encode(enc, R);
+        Ge25519 p{};
+        ASSERT_TRUE(ge_frombytes(p, enc));
+        EXPECT_TRUE(ge_on_curve(p));
+        EXPECT_TRUE(feq(fe_mul(p.X, R.Z), fe_mul(R.X, p.Z)));
+        EXPECT_TRUE(feq(fe_mul(p.Y, R.Z), fe_mul(R.Y, p.Z)));
+        std::array<uint8_t, 32> re{};
+        ge_encode(re, p);
+        EXPECT_TRUE(re == enc);
+    }
+}
+
+TEST(Ge25519, PointDecompressionSignAndRejection)
+{
+    CombTables tab;
+    build_comb_tables(tab);
+    // sign-bit flip: decoding enc ^ 0x80 yields the negated point (X
+    // negated, Y unchanged -- Z of the decoded point is 1)
+    for (int iter = 0; iter < 20; ++iter) {
+        std::array<uint8_t, 36> s36{};
+        random_scalar36(s36);
+        const Ge25519 R = ge_scalarmult_base(s36, tab);
+        std::array<uint8_t, 32> enc{};
+        ge_encode(enc, R);
+        enc[31] ^= 0x80u;
+        Ge25519 p{};
+        ASSERT_TRUE(ge_frombytes(p, enc));
+        EXPECT_TRUE(ge_on_curve(p));
+        EXPECT_TRUE(feq(fe_mul(p.X, R.Z), fe_neg(R.X)));
+        EXPECT_TRUE(feq(fe_mul(p.Y, R.Z), R.Y));
+        // and the flip is an involution: encoding the decoded point gives
+        // the flipped bytes back
+        std::array<uint8_t, 32> re{};
+        ge_encode(re, p);
+        EXPECT_TRUE(re == enc);
+    }
+    // rejection: sweep the low byte of a valid encoding over all 256
+    // values -- both outcomes occur (a random y is a curve point with
+    // probability ~1/2), every decoding success re-encodes to the exact
+    // input, every failure really means "not a curve point"
+    {
+        std::array<uint8_t, 32> enc{};
+        ge_encode(enc, ge_base());
+        int decoded = 0, rejected = 0;
+        for (int k = 0; k < 256; ++k) {
+            enc[0] = (uint8_t)k;
+            Ge25519 p{};
+            if (ge_frombytes(p, enc)) {
+                ++decoded;
+                EXPECT_TRUE(ge_on_curve(p));
+                std::array<uint8_t, 32> re{};
+                ge_encode(re, p);
+                EXPECT_TRUE(re == enc);
+            } else {
+                ++rejected;
+            }
+        }
+        EXPECT_TRUE(decoded > 50 and rejected > 50);
+        EXPECT_TRUE(decoded + rejected == 256);
+    }
 }

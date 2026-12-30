@@ -7,6 +7,7 @@
 
 #include "core/fe25519.hpp"
 #include "fe_oracle.hpp"
+#include "vectors_gen.hpp"
 
 using namespace ygg_genkeys::crypto;
 using ygg_genkeys::test::Oracle256;
@@ -187,5 +188,91 @@ TEST(Fe25519, FeInvertBatchMatchesSingle)
         for (int i = 0; i < n; ++i) {
             EXPECT_TRUE(same(zs[i], o_from_fe(ref[i])));
         }
+    }
+}
+
+TEST(Fe25519, FeConstantsMatchGeneratedVectors)
+{
+    // The limb constants kD / kSqrtM1 against the generated hex constants
+    // (kD / kI) of tests/vectors_gen.hpp, plus their algebraic identities.
+    const std::string dh(ygg_genkeys::test_vectors::kD);
+    const std::string ih(ygg_genkeys::test_vectors::kI);
+    std::array<uint8_t, 32> db{}, ib{};
+    for (int i = 0; i < 32; ++i) {
+        db[i] = (uint8_t)strtoul(dh.substr(2 * i, 2).c_str(), nullptr, 16);
+        ib[i] = (uint8_t)strtoul(ih.substr(2 * i, 2).c_str(), nullptr, 16);
+    }
+    EXPECT_TRUE(fe_eq(fe_d(), fe_from_bytes(db)));
+    EXPECT_TRUE(fe_eq(fe_sqrt_m1(), fe_from_bytes(ib)));
+    // sqrt(-1)^2 == -1, and it is neither 1 nor -1
+    EXPECT_TRUE(fe_eq(fe_sq(fe_sqrt_m1()), fe_neg(fe_one())));
+    EXPECT_TRUE(not fe_eq(fe_sqrt_m1(), fe_one()));
+    EXPECT_TRUE(not fe_eq(fe_sqrt_m1(), fe_neg(fe_one())));
+    // d + d == d2 (cross-checks against the shipped kD2 constant)
+    EXPECT_TRUE(fe_eq(fe_add(fe_d(), fe_d()), fe_d2()));
+}
+
+TEST(Fe25519, FeSqrtRatioAndPow22523Fuzz)
+{
+    // (a) the exponent ladder: w = z^(2^252-3)  =>  w^8 * z^4 == 1 (z != 0)
+    for (int iter = 0; iter < 40; ++iter) {
+        std::array<uint8_t, 32> zb{};
+        random_below_2p255(zb);
+        zb[0] |= 0x01u;  // nonzero
+        const Fe25519 z = fe_from_bytes(zb);
+        const Fe25519 w = fe_pow_22523(z);
+        EXPECT_TRUE(fe_eq(fe_mul(fe_pow_2k(w, 3), fe_pow_2k(z, 2)), fe_one()));
+    }
+    // (b) success => root^2 == u/v, checked against fe_invert (itself
+    // oracle-verified); roughly half of the random ratios are squares
+    int successes = 0;
+    for (int iter = 0; iter < 300; ++iter) {
+        std::array<uint8_t, 32> ub{}, vb{};
+        random_below_2p255(ub);
+        random_below_2p255(vb);
+        vb[0] |= 0x01u;  // v != 0
+        const Fe25519 u = fe_from_bytes(ub);
+        const Fe25519 v = fe_from_bytes(vb);
+        Fe25519 root{};
+        if (fe_sqrt_ratio(root, u, v)) {
+            ++successes;
+            EXPECT_TRUE(fe_eq(fe_sq(root), fe_mul(u, fe_invert(v))));
+        }
+    }
+    EXPECT_TRUE(successes > 100 and successes < 200);
+    // (c) completeness: u and v both squares => must succeed
+    for (int iter = 0; iter < 20; ++iter) {
+        std::array<uint8_t, 32> tb{}, wb{};
+        random_below_2p255(tb);
+        random_below_2p255(wb);
+        tb[0] |= 0x01u;
+        wb[0] |= 0x01u;
+        const Fe25519 u = fe_sq(fe_from_bytes(tb));
+        const Fe25519 v = fe_sq(fe_from_bytes(wb));
+        Fe25519 root{};
+        EXPECT_TRUE(fe_sqrt_ratio(root, u, v));
+        EXPECT_TRUE(fe_eq(fe_sq(root), fe_mul(u, fe_invert(v))));
+    }
+    // (d) guaranteed failure: 2 is a non-square (p = 5 mod 8), so
+    // u = 2*t^2 with v a square has no root
+    for (int iter = 0; iter < 10; ++iter) {
+        std::array<uint8_t, 32> tb{}, wb{};
+        random_below_2p255(tb);
+        random_below_2p255(wb);
+        tb[0] |= 0x01u;
+        wb[0] |= 0x01u;
+        const Fe25519 u =
+            fe_mul(fe_from_u64(2), fe_sq(fe_from_bytes(tb)));
+        const Fe25519 v = fe_sq(fe_from_bytes(wb));
+        Fe25519 root{};
+        EXPECT_TRUE(not fe_sqrt_ratio(root, u, v));
+    }
+    // (e) edge: u == 0 => the root is 0
+    {
+        std::array<uint8_t, 32> vb{};
+        random_below_2p255(vb);
+        Fe25519 root{};
+        EXPECT_TRUE(fe_sqrt_ratio(root, fe_zero(), fe_from_bytes(vb)));
+        EXPECT_TRUE(fe_is_zero(root));
     }
 }

@@ -75,7 +75,7 @@ cmake --build build -j
 
 # tests + benchmarks
 cmake --build build --target ygg_genkeys_tests ygg_genkeys_bench
-./build/ygg_genkeys_tests   # 64 tests / 14 suites (62 in a CUDA build)
+./build/ygg_genkeys_tests   # 68 tests / 14 suites (66 in a CUDA build)
 ./build/ygg_genkeys_bench 2  # micro benchmarks
 
 # coverage (gcovr)
@@ -220,8 +220,8 @@ include/ygg_genkeys/  domain layer: blobs/hex, IPv6 text (RFC 5952), addressing
                    (port of yggdrasil-go), candidate, seed sequence, settings
 src/core/          portable crypto (C++17 subset): sha512, fe25519 (26/25-bit
                    limbs), ge25519 (extended twisted Edwards + fixed-base comb
-                   tables), ed25519 keygen — identical code compiles as host
-                   C++23 and as CUDA device code
+                   tables, point compression/decompression), ed25519 keygen —
+                   identical code compiles as host C++23 and as CUDA device code
 src/engine/         IEngine abstraction:
                    cpu_engine   — std::jthread pool
                    cuda/        — kernels.cu (persistent search kernel +
@@ -253,6 +253,11 @@ makes runs reproducible and lets the tests cross-check CPU and GPU logic.
 * **oracle fuzzing**: 400 random pairs per run, every fe25519 operation
   (add/sub/mul/sq/invert/neg/parity/pack) cross-checked against a naive
   256-bit big-integer oracle;
+* **point decompression round-trip**: every encoded point decodes back via
+  the ref10-style sqrt recovery of x (`fe_sqrt_ratio`) and re-encodes
+  byte-identically — the golden small multiples, edge points (the identity,
+  the order-4 point) and random comb outputs; a flipped sign bit decodes to
+  the negated point, and non-curve encodings are rejected;
 * **kernel simulation**: `kernels.cu` compiles in host-simulation mode
   (`-DYGG_CUDA_HOST_SIM`) into the unit tests — the exact kernel body runs
   single-threaded and its first hits must match the deterministic golden
@@ -283,6 +288,10 @@ number. Field inversion, the second-largest block, is optimised in bulk:
 `fe_invert` walks the standard 254-squaring/11-multiplication addition
 chain, and both engines generate keys in batches of 16 with a single
 Montgomery batch inversion per batch (the `ed25519 keygen(b)` bench line).
+Point decoding keeps its own full-size exponentiation — the `fe sqrt(u/v)`
+bench line recovers x from y ref10-style at the price of roughly one
+standalone inversion — and lives off the keygen path: it serves the
+decompression round-trip tests and any future verify-style workload.
 The scalar multiplication itself is a radix-8 comb: 32 windows of 8 bits,
 each entry precomputed in the (y+x, y−x, 2dxy) form, so one mixed addition
 costs 7 field multiplications — down from 9 per 4-bit window over 64
@@ -371,7 +380,6 @@ C++23 and as CUDA device code — see `src/core/portable.hpp`.
 
 ## Roadmap
 
-* sqrt-based x-recovery in `ge_encode` (ref10-style);
 * `OpenCL` backend next to CUDA (the `IEngine` split keeps this contained).
 
 ## Credits and licences

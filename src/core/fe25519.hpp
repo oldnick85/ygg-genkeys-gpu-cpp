@@ -58,6 +58,24 @@ YGG_DV constexpr std::array<uint32_t, 10> kD2{{
     0x0f3d130u, 0x3407977u, 0x19ce331u, 0x1c56dffu, 0x0901b67u,
 }};
 
+// d = -121665/121666 mod p, canonical limbs -- the curve constant itself
+// (the ge_madd precomputation above only ever needs d2; point decoding
+// needs d). Generated and verified by scripts/gen_test_vectors.py (the kD
+// hex constant in tests/vectors_gen.hpp; the Fe tests cross-check these
+// limbs against it).
+YGG_DV constexpr std::array<uint32_t, 10> kD{{
+    0x35978a3u, 0x0d37284u, 0x3156ebdu, 0x06a0a0eu, 0x001c029u,
+    0x179e898u, 0x3a03cbbu, 0x1ce7198u, 0x2e2b6ffu, 0x1480db3u,
+}};
+
+// sqrt(-1) = 2^((p-1)/4) mod p, canonical limbs: p = 2^255-19 is 5 (mod 8),
+// so -1 is a square. Same provenance as kD (the kI hex constant there);
+// used by the square-root machinery below.
+YGG_DV constexpr std::array<uint32_t, 10> kSqrtM1{{
+    0x20ea0b0u, 0x186c9d2u, 0x08f189du, 0x035697fu, 0x0bd0c60u,
+    0x1fbd7a7u, 0x2804c9eu, 0x1e16569u, 0x004fc1du, 0x0ae0c92u,
+}};
+
 // ----------------------------------------------------------------- constants
 
 YGG_HD inline Fe25519 fe_zero()
@@ -77,6 +95,24 @@ YGG_HD inline Fe25519 fe_d2()
     Fe25519 r{};
     for (int i = 0; i < 10; ++i) {
         r.t[i] = kD2[i];
+    }
+    return r;
+}
+
+YGG_HD inline Fe25519 fe_d()
+{
+    Fe25519 r{};
+    for (int i = 0; i < 10; ++i) {
+        r.t[i] = kD[i];
+    }
+    return r;
+}
+
+YGG_HD inline Fe25519 fe_sqrt_m1()
+{
+    Fe25519 r{};
+    for (int i = 0; i < 10; ++i) {
+        r.t[i] = kSqrtM1[i];
     }
     return r;
 }
@@ -357,6 +393,68 @@ YGG_HD inline uint32_t fe_parity(const Fe25519& a)
     Fe25519 x = a;
     fe_reduce_strict(x);
     return x.t[0] & 1u;
+}
+
+// ---------------------------------------------------------------- square roots
+
+/// z^(2^252 - 3) = z^((p-5)/8): the exponent ladder of the sqrt machinery
+/// below (ref10's pow22523). Self-contained, like fe_invert -- ref10 keeps
+/// the two ladders separate too -- and assembled the same way:
+/// 2^252-3 = 4*(2^250-1) + 1 on the raise-and-merge ladder, for 251
+/// squarings + 11 multiplications.
+YGG_HD inline Fe25519 fe_pow_22523(const Fe25519& z)
+{
+    const Fe25519 z2 = fe_sq(z);          // z^2
+    const Fe25519 z4 = fe_sq(z2);         // z^4
+    const Fe25519 z8 = fe_sq(z4);         // z^8
+    const Fe25519 z9 = fe_mul(z8, z);     // z^9
+    const Fe25519 z11 = fe_mul(z9, z2);   // z^11
+    const Fe25519 z22 = fe_sq(z11);      // z^22
+    const Fe25519 z31 = fe_mul(z22, z9);  // z^(2^5-1)
+
+    const Fe25519 z2_10 = fe_mul(fe_pow_2k(z31, 5), z31);      // z^(2^10-1)
+    const Fe25519 z2_20 = fe_mul(fe_pow_2k(z2_10, 10), z2_10); // z^(2^20-1)
+    const Fe25519 z2_40 = fe_mul(fe_pow_2k(z2_20, 20), z2_20); // z^(2^40-1)
+    const Fe25519 z2_50 = fe_mul(fe_pow_2k(z2_40, 10), z2_10); // z^(2^50-1)
+    const Fe25519 z2_100 = fe_mul(fe_pow_2k(z2_50, 50), z2_50);  // z^(2^100-1)
+    const Fe25519 z2_200 = fe_mul(fe_pow_2k(z2_100, 100), z2_100); // z^(2^200-1)
+    const Fe25519 z2_250 = fe_mul(fe_pow_2k(z2_200, 50), z2_50);   // z^(2^250-1)
+    // 4*(2^250-1) + 1 = 2^252-3
+    return fe_mul(fe_pow_2k(z2_250, 2), z);
+}
+
+/// Square root of the ratio u/v (the ref10 ge_frombytes core):
+///
+///   x0 = u * v^3 * (u*v^7)^((p-5)/8)
+///   x0^2 * v == u * (u/v)^((p-1)/4)
+///
+/// so x0^2*v == u exactly when u/v is a fourth power, == -u when u/v is a
+/// square that is not a fourth power (the root is then x0*sqrt(-1)), and
+/// neither when u/v is a non-square -- no root exists. On success `root`
+/// holds one of the two roots (the chain picks deterministically) and the
+/// return is true; false means u/v is not a square. Cost: one full-size
+/// exponentiation (~254 squarings + ~17 multiplications) -- the same class
+/// as a standalone fe_invert, which is why the hot paths amortise inversion
+/// with fe_invert_batch instead and only point decoding walks in here.
+YGG_HD inline bool fe_sqrt_ratio(Fe25519& root, const Fe25519& u,
+                                 const Fe25519& v)
+{
+    const Fe25519 v2 = fe_sq(v);
+    const Fe25519 v3 = fe_mul(v2, v);
+    const Fe25519 v7 = fe_mul(fe_sq(v3), v);
+    const Fe25519 w = fe_pow_22523(fe_mul(u, v7));
+    const Fe25519 x0 = fe_mul(fe_mul(u, v3), w);
+    const Fe25519 chk = fe_mul(fe_sq(x0), v);
+    if (fe_eq(chk, u)) {
+        root = x0;
+        return true;
+    }
+    const Fe25519 negu = fe_neg(u);
+    if (fe_eq(chk, negu)) {
+        root = fe_mul(x0, fe_sqrt_m1());
+        return true;
+    }
+    return false;
 }
 
 }  // namespace ygg_genkeys::crypto

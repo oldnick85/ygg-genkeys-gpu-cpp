@@ -108,6 +108,31 @@ int run_benchmarks(int argc, char** argv)
                static_cast<double>(n) / dt / 1e6, n);
     }
 
+    // ---- field sqrt of a ratio (the point-decoding path; one full-size
+    // exponentiation, the same cost class as a standalone inversion)
+    {
+        std::array<uint8_t, 32> ub{}, vb{};
+        for (int i = 0; i < 32; ++i) {
+            ub[i] = (uint8_t)(i * 7 + 1);
+            vb[i] = (uint8_t)(i * 13 + 5);
+        }
+        crypto::Fe25519 root{};
+        uint64_t n = 0;
+        const double t0 = now_secs();
+        while (now_secs() - t0 < secs) {
+            for (int i = 0; i < 256; ++i) {
+                (void)crypto::fe_sqrt_ratio(root, crypto::fe_from_bytes(ub),
+                                             crypto::fe_from_bytes(vb));
+                ub[0] = (uint8_t)(ub[0] + 1u);
+                vb[1] = (uint8_t)(vb[1] + 3u);
+            }
+            n += 256;
+        }
+        const double dt = now_secs() - t0;
+        println("fe sqrt(u/v)     : {:8.2f} Mops/s ({} total)",
+               static_cast<double>(n) / dt / 1e6, n);
+    }
+
     // ---- CPU engine throughput
     {
         const unsigned threads =
